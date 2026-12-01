@@ -1,0 +1,380 @@
+{
+  "schema_version": 1,
+  "platform": "Ubuntu 22.04 x86_64",
+  "recorded_date": "2026-10-13",
+  "default_root": ".tools/reverse",
+  "artifacts": [
+    {
+      "name": "jdk",
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_x64_linux_hotspot_25.0.4.1_1.tar.gz",
+      "sha256": "dbb698396d478e7fa2b1e50f4103324b2a99b90569ee27c33f2261f9215cf41e",
+      "size": 141329719,
+      "version": "25.0.4.1+1",
+      "installed_path": "jdk-25.0.4.1+1"
+    },
+    {
+      "name": "ghidra",
+      "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip",
+      "sha256": "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db",
+      "size": 569649598,
+      "version": "12.1.4",
+      "installed_path": "ghidra_12.1.4_PUBLIC"
+    },
+    {
+      "name": "jadx",
+      "url": "https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip",
+      "sha256": "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974",
+      "size": 72646741,
+      "version": "1.5.6",
+      "installed_path": "jadx"
+    },
+    {
+      "name": "lief",
+      "version": "1.0.0",
+      "url": "https://files.pythonhosted.org/packages/21/b1/9d9ddaf79cfdc668e144945ef3216d038557aedc292ed9c4624336bd048e/lief-1.0.0-cp310-cp310-manylinux_2_28_x86_64.whl",
+      "sha256": "5b40bb3591c2db6aea6208b51ef7cb9a9e05c8be5c9437314857d1fda1e61f21",
+      "size": 3670836,
+      "source": "https://pypi.org/pypi/lief/1.0.0/json",
+      "requirements": null,
+      "installed_path": "python"
+    },
+    {
+      "name": "pefile",
+      "version": "2024.8.26",
+      "url": "https://files.pythonhosted.org/packages/54/16/12b82f791c7f50ddec566873d5bdd245baa1491bac11d15ffb98aecc8f8b/pefile-2024.8.26-py3-none-any.whl",
+      "sha256": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f",
+      "size": 74766,
+      "source": "https://pypi.org/pypi/pefile/2024.8.26/json",
+      "requirements": null,
+      "installed_path": "python"
+    },
+    {
+      "name": "wine-stable",
+      "version": "11.0.0.0~jammy-1",
+      "url": "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine/wine-stable_11.0.0.0~jammy-1_amd64.deb",
+      "size": 2960104,
+      "sha256": "2866ffa79a28cbe64128f18a9172f8ba6dd7c2ff0c9491a92a8e6816faff8f1f",
+      "source_index": "https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+      "installed_path": "wine/opt/wine-stable"
+    },
+    {
+      "name": "wine-stable-amd64",
+      "version": "11.0.0.0~jammy-1",
+      "url": "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine/wine-stable-amd64_11.0.0.0~jammy-1_amd64.deb",
+      "size": 123920940,
+      "sha256": "39d85b8f51728e44b5186a43126498149a885d49008ec31ac41f4548be8773bf",
+      "source_index": "https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+      "installed_path": "wine/opt/wine-stable"
+    },
+    {
+      "name": "wine64_6.0.3~repack-1_amd64.deb",
+      "sha256": "bfa2e5065cbcd677e4e5f75002d0188c6ac09aeac40f500e9893c2b86c349b6f",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "wine64",
+      "version": "6.0.3~repack-1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/w/wine/wine64_6.0.3~repack-1_amd64.deb",
+      "size": 235746,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "mingw-w64-x86-64-dev_8.0.0-1_all.deb",
+      "sha256": "755ead5b4c96b13ea1ffba83dc52ac47bd827ebe5c0be1e7a461bbc85377b322",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "mingw-w64-x86-64-dev",
+      "version": "8.0.0-1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64-x86-64-dev_8.0.0-1_all.deb",
+      "size": 3684276,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "gcc-mingw-w64-x86-64-posix_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "sha256": "801e7fcdd2d0ccab285ae8176705f5d03192dfc9c67559eeb6ed51f8e9bee19b",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "gcc-mingw-w64-x86-64-posix",
+      "version": "10.3.0-14ubuntu1+24.3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "size": 28710202,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "xvfb_2%3a21.1.4-2ubuntu1.7~22.04.16_amd64.deb",
+      "sha256": "f857020815dd091b4331cc45b37550a92480178c2931c76b486af2202e4271ec",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "xvfb",
+      "version": "2:21.1.4-2ubuntu1.7~22.04.16",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/x/xorg-server/xvfb_21.1.4-2ubuntu1.7~22.04.16_amd64.deb",
+      "size": 865984,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "mingw-w64-common_8.0.0-1_all.deb",
+      "sha256": "2d017884de1556e5183f849b758042b9cfcbf3f4f7b1d441fb696d222aa0514c",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "mingw-w64-common",
+      "version": "8.0.0-1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64-common_8.0.0-1_all.deb",
+      "size": 4911060,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "libz-mingw-w64_1.2.11+dfsg-4_all.deb",
+      "sha256": "7aba3ca70be0520ce5e9bd653e95ceaf02b540d3b95a44872931e8c4d7e7848b",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "libz-mingw-w64",
+      "version": "1.2.11+dfsg-4",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/libz/libz-mingw-w64/libz-mingw-w64_1.2.11+dfsg-4_all.deb",
+      "size": 121766,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "gcc-mingw-w64-base_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "sha256": "4ce674630cd658924ecdc50d6a9379da9ea0a28d5017709b579cb766eb42bb58",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "gcc-mingw-w64-base",
+      "version": "10.3.0-14ubuntu1+24.3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-base_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "size": 186860,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "binutils-mingw-w64-x86-64_2.38-3ubuntu1+9build1_amd64.deb",
+      "sha256": "499e24490c602d9c7c38889eb9ea0c3bb2f07bc9f2102b56726848c4949ca176",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "binutils-mingw-w64-x86-64",
+      "version": "2.38-3ubuntu1+9build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/b/binutils-mingw-w64/binutils-mingw-w64-x86-64_2.38-3ubuntu1+9build1_amd64.deb",
+      "size": 3307782,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "libwine_6.0.3~repack-1_amd64.deb",
+      "sha256": "14764f178680552c62ed1b68a4cd7684cb829dff72cf1c623ccd41bb70300a69",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "libwine",
+      "version": "6.0.3~repack-1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/w/wine/libwine_6.0.3~repack-1_amd64.deb",
+      "size": 83802966,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "gcc-mingw-w64-x86-64-posix-runtime_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "sha256": "86632d0e35a49f253f060b287e3d281efa80bac7e2a8e6899c66601e50d0c703",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "gcc-mingw-w64-x86-64-posix-runtime",
+      "version": "10.3.0-14ubuntu1+24.3",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix-runtime_10.3.0-14ubuntu1+24.3_amd64.deb",
+      "size": 12782454,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "libxfont2_1%3a2.0.5-1ubuntu0.2_amd64.deb",
+      "sha256": "b04bcf9cead27bd60fb3a00e571517f79fac80f762166e4d4e3981932d3ed33c",
+      "origin": "Ubuntu jammy APT index",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "package": "libxfont2",
+      "version": "1:2.0.5-1ubuntu0.2",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/libx/libxfont/libxfont2_2.0.5-1ubuntu0.2_amd64.deb",
+      "size": 95558,
+      "expected_sha256_source": "signed Ubuntu APT metadata"
+    },
+    {
+      "name": "espeak-ng",
+      "version": "1.50+dfsg-10ubuntu0.1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/e/espeak-ng/espeak-ng_1.50+dfsg-10ubuntu0.1_amd64.deb",
+      "size": 343160,
+      "sha256": "6c3c533195ef5ee0bee5e741e45d8df04615b8aac5942442fe81c47e2c7bf7a0",
+      "installation": "static dpkg-deb extraction; libraries/data already installed on host",
+      "installed_path": "espeak-ng",
+      "expected_sha256_source": "signed Ubuntu APT metadata",
+      "host_dependencies": {
+        "libespeak-ng1": "1.50+dfsg-10ubuntu0.1",
+        "espeak-ng-data": "1.50+dfsg-10ubuntu0.1"
+      },
+      "smoke_check": "Mandarin cmn synthesis and 16 kHz mono PCM16 conversion"
+    },
+    {
+      "name": "wine-wmic-component",
+      "url": "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine/wine-devel-amd64_11.18~jammy-1_amd64.deb",
+      "version": "11.18~jammy-1",
+      "size": 145752970,
+      "sha256": "94ecd07205271c4e25c0d1fe9672cac67c72ef49f45e0b091283871d240bd266",
+      "source_index": "https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+      "extracted_member": "./opt/wine-devel/lib/wine/x86_64-windows/wmic.exe",
+      "installed_path": "wmic-11.18/wmic.exe",
+      "extracted_sha256": "e5f2293b3af24afc93b546501634792aa034a0d7271eed89ea1a4864a53bc22a",
+      "extracted_size": 231131,
+      "installation": "only one PE executable extracted; no installer or maintainer script; original Wine runtime unchanged",
+      "scope": "optional diagnostic WMIC PE only; does not replace Wine 11.0 core"
+    },
+    {
+      "name": "rea-agents",
+      "version": "6.5.0",
+      "url": "https://registry.npmjs.org/rea-agents/-/rea-agents-6.5.0.tgz",
+      "sha256": "531717a06e92ca651aab52691190f916fac044272c01f875e22c5e293218e699",
+      "size": 5634033,
+      "registry_integrity": "sha512-C6BG7LyrAdR74mSjertM6PrxJkcNZ2bfQNOJornPo9erDEp2tyPRVYPnV5Yodr+1RqewCQla68WulXlVnveD+A==",
+      "upstream": "https://github.com/morluto/rea",
+      "installed_path": "rea-6.5.0/node_modules/rea-agents",
+      "installation": "project-local npm; lifecycle scripts and optional dependencies disabled; no setup or global MCP registration",
+      "dependency_lock_path": "rea-6.5.0/package-lock.json",
+      "dependency_lock_sha256": "96c57d8e825e0a947e2afea02ff38f8c0c134446aea7be3ee4d725088debc4e5",
+      "runtime": "caller-supplied compatible Node.js; verified Node 24.21.0 with existing Ghidra 12.1.4 / JDK 25.0.4.1+1",
+      "recorded_date": "2026-10-17"
+    },
+    {
+      "name": "powershell-portable",
+      "version": "7.6.7",
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.7/powershell-7.6.7-linux-x64.tar.gz",
+      "sha256": "6896f9e3a6b0a354bf470835a96da76d2f801cd50dcf047ad7c4563bf93bf431",
+      "size": 75913191,
+      "source": "https://github.com/PowerShell/PowerShell/releases/tag/v7.6.7",
+      "installed_path": "powershell-7.6.7",
+      "recorded_date": "2026-10-17",
+      "installation": "portable official archive extraction only; no installer or system shell profile change",
+      "scope": "Linux x64 syntax/control-flow checks; not native Windows CIM validation"
+    },
+    {
+      "name": "openbox",
+      "package": "openbox",
+      "version": "3.6.1-10",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/o/openbox/openbox_3.6.1-10_amd64.deb",
+      "size": 311342,
+      "sha256": "5652e92d1aaeef6902acd5613ef18c047a31d32c325bbad7399af1683255de9c",
+      "origin": "Ubuntu jammy APT index",
+      "expected_sha256_source": "signed Ubuntu APT metadata",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "installed_path": "openbox"
+    },
+    {
+      "name": "libobt2v5",
+      "package": "libobt2v5",
+      "version": "3.6.1-10",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/o/openbox/libobt2v5_3.6.1-10_amd64.deb",
+      "size": 35540,
+      "sha256": "f197d86afa4896ef6288838bbde1cfd2f1c9321cb3e7bf842e62c527e334cd87",
+      "origin": "Ubuntu jammy APT index",
+      "expected_sha256_source": "signed Ubuntu APT metadata",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "installed_path": "openbox"
+    },
+    {
+      "name": "libobrender32v5",
+      "package": "libobrender32v5",
+      "version": "3.6.1-10",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/o/openbox/libobrender32v5_3.6.1-10_amd64.deb",
+      "size": 42434,
+      "sha256": "4be4bfe3aa86a6dd1f024962872dc78461755d12bdc779b729f08e2456d3445a",
+      "origin": "Ubuntu jammy APT index",
+      "expected_sha256_source": "signed Ubuntu APT metadata",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "installed_path": "openbox"
+    },
+    {
+      "name": "libimlib2",
+      "package": "libimlib2",
+      "version": "1.7.4-1build1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/i/imlib2/libimlib2_1.7.4-1build1_amd64.deb",
+      "size": 194548,
+      "sha256": "258a02ff38ebb54f6242a0271f7f3c9b941f03b6fa5c1230bf5397742ffd7232",
+      "origin": "Ubuntu jammy APT index",
+      "expected_sha256_source": "signed Ubuntu APT metadata",
+      "installation": "dpkg-deb extraction without maintainer scripts",
+      "installed_path": "openbox"
+    },
+    {
+      "name": "wine-devel-11.20",
+      "version": "11.20~jammy-1",
+      "url": "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine/wine-devel_11.20~jammy-1_amd64.deb",
+      "size": 11833368,
+      "sha256": "4eaa0a83da096acfdd6647a417694dd7450c70e08383f0bc9c9d13c1e646499b",
+      "source_index": "https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+      "source_index_sha256": "042ea0587b6c55c9dba4bff02401480e8a808bb171dbf38f796137ba117bfd8d",
+      "installed_path": "wine-devel-11.20/opt/wine-devel",
+      "installation": "Project-local dpkg-deb extraction without maintainer scripts; runtime mounted read-only for owned-window comparison only",
+      "recorded_date": "2026-10-21"
+    },
+    {
+      "name": "wine-devel-amd64-11.20",
+      "version": "11.20~jammy-1",
+      "url": "https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine/wine-devel-amd64_11.20~jammy-1_amd64.deb",
+      "size": 147411432,
+      "sha256": "0e9bdced698498c8dd19d19c48d5e7119e444883ab1236c06b4d29a12d2ecd58",
+      "source_index": "https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/main/binary-amd64/Packages.gz",
+      "source_index_sha256": "042ea0587b6c55c9dba4bff02401480e8a808bb171dbf38f796137ba117bfd8d",
+      "installed_path": "wine-devel-11.20/opt/wine-devel",
+      "installation": "Project-local dpkg-deb extraction without maintainer scripts; runtime mounted read-only for owned-window comparison only",
+      "recorded_date": "2026-10-21"
+    },
+    {
+      "name": "wine-build-bison",
+      "version": "2:3.8.2+dfsg-1ubuntu0.22.04.1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/bison/bison_3.8.2+dfsg-1ubuntu0.22.04.1_amd64.deb",
+      "sha256": "40ba998a24ce53a420fc3f8188b833fde276564df1a7e90acaf875f4f9b76c4e",
+      "size": 748182,
+      "installed_path": "wine-build-tools",
+      "installation": "Project-local dpkg-deb extraction without maintainer scripts",
+      "expected_sha256_source": "Existing signed Ubuntu APT metadata"
+    },
+    {
+      "name": "wine-build-flex",
+      "version": "2.6.4-8build2",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/f/flex/flex_2.6.4-8build2_amd64.deb",
+      "sha256": "980674f410fa6cb5e41d1bdf434a9391dcec0ac8fae5194cd90f9598ae074d8d",
+      "size": 306728,
+      "installed_path": "wine-build-tools",
+      "installation": "Project-local dpkg-deb extraction without maintainer scripts",
+      "expected_sha256_source": "Existing signed Ubuntu APT metadata"
+    },
+    {
+      "name": "wine-source-11.0",
+      "version": "11.0",
+      "url": "https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz",
+      "sha256": "c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701",
+      "size": 33172240,
+      "installed_path": "wine-source-11.0",
+      "installation": "Official source archive extraction only"
+    }
+  ],
+  "built_tools": [
+    {
+      "name": "innoextract",
+      "upstream": "https://github.com/dscharrer/innoextract/pull/210",
+      "source_repo": "https://github.com/dscho/innoextract",
+      "revision": "376a13e7c41cc5528b6088d0dd16ec1b323a8d37",
+      "version": "1.10-dev",
+      "binary_sha256": "e81f2afc55969b6ce7c0c82b98e22c47a34cb1a0a1e13cdb46eaebfc6ed2301f",
+      "executable": "bin/innoextract",
+      "cmake_options": {
+        "BUILD_DECRYPTION": "OFF",
+        "USE_LTO": "OFF",
+        "BUILD_TESTS": "ON"
+      },
+      "compiler": "GCC 11.4"
+    }
+  ],
+  "local_changes": [
+    {
+      "path": "wine/usr/lib/wine/wineserver",
+      "description": "Ubuntu Wine 6 wrapper uses its sibling wineserver64 so the temporary prefix is relocatable. Wine 11 uses its unmodified official launcher.",
+      "sha256": "200a0e18f7879cf0b3404fa91450d28154bf0b3a5f6cdddc81eaf35cc98daba5"
+    },
+    {
+      "path": "wine-source-11.0/dlls/win32u/window.c",
+      "description": "Experimental ShowWindow-only candidate applied to the private source cache; pristine preimage saved and checked against the official archive. Installed Wine runtime remains unchanged.",
+      "sha256": "fd6675bed32c631c1bedf79f5b4ee077b4918d55f367f45c9a956ddb611cc652",
+      "original_sha256": "e8886852b66f5e3fe41644d55a4c3e7872df5dd4b236f5936c202ac3ada9c9ee",
+      "patch_path": "src/compat/wine/noactivate-show-experiment.patch",
+      "patch_sha256": "807caa48e45f45a4e944a4460fc8e5486ec5cd86c3f1d9fa08947cf412ae480c"
+    }
+  ]
+}

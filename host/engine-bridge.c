@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* Local, offline loader probe for the official Windows RPC component.
+ * This source contains no vendor code. Input comes only from command arguments.
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ABI recovered from this sample's export wrappers and checked against x64
+ * assembly. These interfaces are version-specific, not a published vendor SDK.
+ * The first argument is a UTF-8 pipe address. This sample's actual service
+ * listener was observed inside the isolated Wine environment.
+ */
+typedef int (__cdecl *ReadText)(const char *, char *, int);
+typedef int (__cdecl *ReadComposition)(const char *, char *, int, int *);
+typedef int (__cdecl *ReadCandidates)(const char *, char *, int, int *, unsigned int *, unsigned int *);
+typedef void (__cdecl *FocusIn)(const char *, const char *);
+typedef void (__cdecl *FocusOut)(const char *);
+typedef unsigned long long (__cdecl *KeyDown)(const char *, unsigned int, unsigned long long, const char *);
+static int query(HMODULE module);
+static const char *pipe_address = "\\\\.\\pipe\\ObricIme\\oime-server";
+
+/* Owned protocol v1: one bounded ASCII request per line, one JSON snapshot.
+ * The original pipe protocol remains entirely inside the original DLL.
+ */
+static void json_string(const char *text) {
+    putchar('"');
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if (*p == '"' || *p == '\\') {
+            putchar('\\');
+            putchar(*p);
+        } else if (*p < 32) {
+            printf("\\u%04x", (unsigned int)*p);
+        } else {
+            putchar(*p);
+        }
+    }
+    putchar('"');
+}
+
+static int json_snapshot(HMODULE module, unsigned long long id, unsigned long long key_result) {
+    ReadText commit;
+    ReadComposition composition;
+    ReadCandidates candidates;
+    FARPROC raw_commit = GetProcAddress(module, "RpcPipe_GetCommitTextUtf8");
+    FARPROC raw_composition = GetProcAddress(module, "RpcPipe_GetCompTextUtf8");
+    FARPROC raw_candidates = GetProcAddress(module, "RpcPipe_GetCandidateListUtf8");
+    memcpy(&commit, &raw_commit, sizeof(commit));
+    memcpy(&composition, &raw_composition, sizeof(composition));
+    memcpy(&candidates, &raw_candidates, sizeof(candidates));
+    if (!commit || !composition || !candidates) return 3;
+    char preedit[4096] = {0}, choices[4096] = {0}, committed[4096] = {0};
+    int cursor = 0, selected = 0;
+    unsigned int flag1 = 0, flag2 = 0;
+    int comp_status = composition(pipe_address, preedit, sizeof(preedit), &cursor);
+    int candidates_status = candidates(pipe_address, choices, sizeof(choices), &selected, &flag1, &flag2);
+    int commit_status = commit(pipe_address, committed, sizeof(committed));
+    preedit[sizeof(preedit) - 1] = choices[sizeof(choices) - 1] = committed[sizeof(committed) - 1] = '\0';
+    int failed = comp_status < 0 || candidates_status < 0 || commit_status < 0
+        || comp_status >= (int)sizeof(preedit) - 1 || candidates_status >= (int)sizeof(choices) - 1
+        || commit_status >= (int)sizeof(committed) - 1;
+    printf("{\"version\":1,\"id\":%llu,\"ok\":%s,\"key_result\":%llu,\"preedit\":",
+           id, failed ? "false" : "true", key_result);
+    json_string(preedit);
+    printf(",\"cursor_native\":%d,\"candidates_text\":", cursor);
+    json_string(choices);
+    printf(",\"selected\":%d,\"flag1\":%u,\"flag2\":%u,\"commit\":", selected, flag1, flag2);
+    json_string(committed);
+    printf(",\"composition_status\":%d,\"candidate_status\":%d,\"commit_status\":%d}\n",
+           comp_status, candidates_status, commit_status);
+    fflush(stdout);
+    return failed ? 4 : 0;
+}
+
+static int session(HMODULE module) {
+    FocusIn focus;
+    FocusOut unfocus;
+    KeyDown key;
+    FARPROC raw_focus = GetProcAddress(module, "RpcPipe_FocusIn");
+    FARPROC raw_unfocus = GetProcAddress(module, "RpcPipe_FocusOut");
+    FARPROC raw_key = GetProcAddress(module, "RpcPipe_KeyDown");
+    memcpy(&focus, &raw_focus, sizeof(focus));
+    memcpy(&unfocus, &raw_unfocus, sizeof(unfocus));
+    memcpy(&key, &raw_key, sizeof(key));
+    if (!focus || !unfocus || !key) return 3;
+    char line[128], operation[24];
+    unsigned long long id, result;
+    unsigned int vk, modifiers;
+    while (fgets(line, sizeof(line), stdin)) {
+        if (!strchr(line, '\n')) return 5;
+        vk = modifiers = 0;
+        int fields = sscanf(line, "%llu %23s %u %u", &id, operation, &vk, &modifiers);
+        if (fields < 2) return 5;
+        result = 0;
+        if (strcmp(operation, "FOCUS") == 0 && fields == 2) {
+            key(pipe_address, VK_ESCAPE, 1, "");
+            unfocus(pipe_address);
+            focus(pipe_address, "doubao-linux-bridge");
+        } else if (strcmp(operation, "BLUR") == 0 && fields == 2) {
+            result = key(pipe_address, VK_ESCAPE, 1, "");
+            unfocus(pipe_address);
+        } else if (strcmp(operation, "RESET") == 0 && fields == 2) {
+            result = key(pipe_address, VK_ESCAPE, 1, "");
+        } else if (strcmp(operation, "READ") == 0 && fields == 2) {
+            /* Read getters exactly once; commit is consumed by the original DLL. */
+        } else if (strcmp(operation, "KEY") == 0 && fields == 4 && vk > 0 && vk < 256 && modifiers < 8) {
+            BYTE states[256] = {0};
+            if (modifiers & 1) states[VK_SHIFT] = 0x80;
+            if (modifiers & 2) states[VK_CONTROL] = 0x80;
+            if (modifiers & 4) states[VK_MENU] = 0x80;
+            SetKeyboardState(states);
+            unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
+            result = key(pipe_address, vk, flags, "");
+        } else if (strcmp(operation, "QUIT") == 0 && fields == 2) {
+            key(pipe_address, VK_ESCAPE, 1, "");
+            unfocus(pipe_address);
+            return 0;
+        } else {
+            return 5;
+        }
+        json_snapshot(module, id, result);
+    }
+    key(pipe_address, VK_ESCAPE, 1, "");
+    unfocus(pipe_address);
+    return 0;
+}
+
+static int type_example(HMODULE module, const char *text) {
+    size_t count = strlen(text);
+    if (count == 0 || count > 64) return 5;
+    for (const char *p = text; *p; ++p) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z'))) return 5;
+    }
+    FocusIn focus;
+    FocusOut unfocus;
+    KeyDown key;
+    FARPROC raw_focus = GetProcAddress(module, "RpcPipe_FocusIn");
+    FARPROC raw_unfocus = GetProcAddress(module, "RpcPipe_FocusOut");
+    FARPROC raw_key = GetProcAddress(module, "RpcPipe_KeyDown");
+    memcpy(&focus, &raw_focus, sizeof(focus));
+    memcpy(&unfocus, &raw_unfocus, sizeof(unfocus));
+    memcpy(&key, &raw_key, sizeof(key));
+    if (!focus || !unfocus || !key) return 3;
+    focus(pipe_address, "doubao-linux-probe");
+    for (const char *p = text; *p; ++p) {
+        unsigned int vk = (unsigned char)((*p >= 'a' && *p <= 'z') ? *p - 'a' + 'A' : *p);
+        unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
+        printf("KEY %c result=%llu\n", vk, key(pipe_address, vk, flags, ""));
+    }
+    int result = query(module);
+    printf("SELECT_FIRST result=%llu\n", key(pipe_address, VK_SPACE, 1, ""));
+    int selected_result = query(module);
+    printf("REPEAT_READ\n");
+    int repeat_result = query(module);
+    key(pipe_address, 'N', 1, "");
+    printf("CANCEL result=%llu\n", key(pipe_address, VK_ESCAPE, 1, ""));
+    int cancelled_result = query(module);
+    unfocus(pipe_address);
+    return result || selected_result || repeat_result || cancelled_result ? 4 : 0;
+}
+
+static int query(HMODULE module) {
+    ReadText commit;
+    ReadComposition composition;
+    ReadCandidates candidates;
+    FARPROC raw_commit = GetProcAddress(module, "RpcPipe_GetCommitTextUtf8");
+    FARPROC raw_composition = GetProcAddress(module, "RpcPipe_GetCompTextUtf8");
+    FARPROC raw_candidates = GetProcAddress(module, "RpcPipe_GetCandidateListUtf8");
+    _Static_assert(sizeof(commit) == sizeof(FARPROC), "Win64 function pointer ABI");
+    memcpy(&commit, &raw_commit, sizeof(commit));
+    memcpy(&composition, &raw_composition, sizeof(composition));
+    memcpy(&candidates, &raw_candidates, sizeof(candidates));
+    if (!commit || !composition || !candidates) return 3;
+    char buffer[4096] = {0};
+    int cursor = 0, selected = 0;
+    unsigned int flag1 = 0, flag2 = 0;
+    int comp_result = composition(pipe_address, buffer, sizeof(buffer), &cursor);
+    buffer[sizeof(buffer) - 1] = '\0';
+    printf("COMPOSITION result=%d cursor=%d text=%s\n", comp_result, cursor, buffer);
+    memset(buffer, 0, sizeof(buffer));
+    int candidate_result = candidates(pipe_address, buffer, sizeof(buffer), &selected, &flag1, &flag2);
+    buffer[sizeof(buffer) - 1] = '\0';
+    printf("CANDIDATES result=%d selected=%d flag1=%u flag2=%u text=%s\n",
+           candidate_result, selected, flag1, flag2, buffer);
+    memset(buffer, 0, sizeof(buffer));
+    int commit_result = commit(pipe_address, buffer, sizeof(buffer));
+    buffer[sizeof(buffer) - 1] = '\0';
+    printf("COMMIT result=%d text=%s\n", commit_result, buffer);
+    return comp_result < 0 || candidate_result < 0 || commit_result < 0 ? 4 : 0;
+}
+
+int main(int argc, char **argv) {
+    const char *library = argc > 1 ? argv[1] : "rpc.dll";
+    char directory[MAX_PATH];
+    GetCurrentDirectoryA(sizeof(directory), directory);
+    printf("CURRENT_DIRECTORY %s\n", directory);
+    printf("DLL_ATTRIBUTES %lu\n", (unsigned long)GetFileAttributesA(library));
+    const char *symbols[] = {
+        "CreateRpcClient", "DestroyRpcClient", "RpcPipe_KeyEvent",
+        "RpcPipe_FocusIn", "RpcPipe_FocusOut", "RpcPipe_GetInputState",
+        "RpcPipe_GetCompTextUtf8", "RpcPipe_GetCandidateListUtf8",
+        "RpcPipe_GetCommitTextUtf8", "RpcPipe_UpdateHostContextUtf8"
+    };
+    HMODULE module = LoadLibraryA(library);
+    if (module == NULL) {
+        printf("LOAD_FAILED error=%lu\n", (unsigned long)GetLastError());
+        return 2;
+    }
+    printf("LOAD_OK\n");
+    int missing = 0;
+    for (unsigned int i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
+        int found = GetProcAddress(module, symbols[i]) != NULL;
+        printf("EXPORT %s %s\n", symbols[i], found ? "FOUND" : "MISSING");
+        missing += !found;
+    }
+    int result = missing ? 3 : 0;
+    if (!missing && argc > 2 && strcmp(argv[2], "--query") == 0) result = query(module);
+    if (!missing && argc > 2 && strcmp(argv[2], "--type-nihao") == 0) result = type_example(module, "nihao");
+    if (!missing && argc > 3 && strcmp(argv[2], "--type") == 0) result = type_example(module, argv[3]);
+    if (!missing && argc > 2 && strcmp(argv[2], "--session") == 0) result = session(module);
+    FreeLibrary(module);
+    return result;
+}

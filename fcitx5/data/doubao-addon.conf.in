@@ -1,0 +1,8 @@
+[Addon]
+Name=Doubao
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Library=fcitx5-doubao
+Type=SharedLibrary
+OnDemand=True
+Configurable=False

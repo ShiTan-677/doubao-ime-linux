@@ -1,0 +1,26 @@
+# Never commit proprietary application binaries, captures or credentials
+local-samples/
+local-analysis/
+local-config/
+local-captures/
+secrets/
+.env
+.env.*
+*.pcap
+*.pcapng
+*.apk
+*.dmg
+*.msix
+*.exe
+*.dll
+*.dmp
+*.log
+# Toolchain downloads and build output
+.tools/
+.venv/
+build/
+cmake-build-*/
+__pycache__/
+*.pyc
+core
+core.*

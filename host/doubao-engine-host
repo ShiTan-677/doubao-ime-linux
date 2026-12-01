@@ -1,0 +1,78 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run the original Doubao Windows engine (ImeService.exe) under Wine inside an
+# offline bubblewrap sandbox and serve the rpc_probe line protocol on stdio.
+# The Wine prefix lives in a persistent state directory so the engine keeps
+# its user dictionary and learned word frequencies across restarts.
+set -euo pipefail
+
+HERE=$(dirname "$(realpath "$0")")
+# Fcitx5 starts this script, so settings come from a file rather than the shell.
+CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/doubao-ime-linux/engine.env
+# shellcheck source=/dev/null
+[ -r "$CONFIG" ] && . "$CONFIG"
+ROOT=${DOUBAO_IME_ROOT:-$HOME/projects/software/doubao-ime-linux}
+TOOLS=${DOUBAO_WINE_TOOLS:-$ROOT/.tools/reverse/wine}
+PAYLOAD=${DOUBAO_PAYLOAD:-$ROOT/local-samples/windows/payload}
+HELPER=${DOUBAO_HELPER:-$HERE/engine-bridge.exe}
+VERSION=${DOUBAO_ENGINE_VERSION:-v0.9.2.7}
+STATE=${DOUBAO_ENGINE_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux/engine}
+
+for path in "$TOOLS" "$PAYLOAD/app/versions/$VERSION" "$HELPER"; do
+    [ -e "$path" ] || { echo "doubao-engine-host: missing $path" >&2; exit 2; }
+done
+mkdir -p -m 700 "$STATE"
+# A prefix whose first start was interrupted is unusable; rebuild it.
+[ -f "$STATE/prefix/.doubao-initialized" ] || rm -rf "$STATE/prefix"
+# The bundled crash reporter writes ~90 MB minidumps on every start under Wine.
+CRASH="$STATE/prefix/drive_c/users/$USER/AppData/Roaming/DoubaoIme/parfait/Crash/reports"
+if [ -d "$(dirname "$CRASH")" ]; then
+    rm -rf "$CRASH" && mkdir -m 500 "$CRASH"
+fi
+
+INNER=$(cat <<'SCRIPT'
+set -eu
+mkdir -m 1777 /tmp/.X11-unix
+/tools/usr/bin/Xvfb :88 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
+display_pid=$!
+/tools/opt/wine-stable/bin/wine ImeService.exe </dev/null >/dev/null 2>&1 &
+service_pid=$!
+stop() {
+    # Signal the service's own exit event so it flushes the user dictionary.
+    timeout 10 /tools/opt/wine-stable/bin/wine /signal_exit.exe >/dev/null 2>&1 ||
+        timeout 10 /tools/opt/wine-stable/bin/wine taskkill /im ImeService.exe >/dev/null 2>&1 || true
+    for _ in $(seq 1 100); do kill -0 "$service_pid" 2>/dev/null || break; sleep 0.1; done
+    /tools/opt/wine-stable/bin/wineserver -k
+    kill "$display_pid" 2>/dev/null || true
+}
+trap stop EXIT
+for attempt in $(seq 1 40); do
+    if timeout 6 /tools/opt/wine-stable/bin/wine /helper.exe rpc.dll --query </dev/null >/dev/null 2>&1; then
+        touch /state/prefix/.doubao-initialized
+        printf '{"version":1,"event":"ready"}\n'
+        /tools/opt/wine-stable/bin/wine /helper.exe rpc.dll --session
+        exit $?
+    fi
+    sleep 0.25
+done
+echo "doubao-engine-host: original service did not become ready" >&2
+exit 4
+SCRIPT
+)
+
+exec bwrap --unshare-all --die-with-parent --new-session --hostname doubao-ime \
+    --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+    --dir /etc --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
+    --ro-bind /etc/nsswitch.conf /etc/nsswitch.conf --ro-bind /etc/fonts /etc/fonts \
+    --ro-bind "$(realpath "$TOOLS")" /tools --ro-bind "$PAYLOAD" /samples \
+    --ro-bind "$HELPER" /helper.exe --ro-bind "$HERE/signal_exit.exe" /signal_exit.exe \
+    --bind "$STATE" /state \
+    --tmpfs /tmp --tmpfs /home --proc /proc --dev /dev \
+    --unsetenv WAYLAND_DISPLAY --unsetenv DBUS_SESSION_BUS_ADDRESS \
+    --setenv DISPLAY :88 --setenv WINEPREFIX /state/prefix --setenv WINEARCH win64 \
+    --setenv WINEDEBUG -all --setenv WINEDLLOVERRIDES "mscoree,mshtml=" \
+    --setenv WINEPATH 'Z:\tools\usr\x86_64-w64-mingw32\lib' \
+    --setenv WINESERVER /tools/opt/wine-stable/bin/wineserver \
+    --setenv LD_LIBRARY_PATH /tools/usr/lib/x86_64-linux-gnu \
+    --chdir "/samples/app/versions/$VERSION" \
+    /bin/bash -c "$INNER"
