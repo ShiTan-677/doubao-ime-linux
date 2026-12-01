@@ -32,38 +32,41 @@
 
 细节和已查明的引擎行为见 [docs/engine.md](docs/engine.md)。
 
-## 构建与安装
+## 安装
 
-需要：Ubuntu 22.04 x86_64、Fcitx5、`bubblewrap`，以及 `libfcitx5core-dev`、`fcitx5-modules-dev`、`cmake`。
+适用于 Ubuntu 22.04 x86_64，需要已安装 Fcitx5：
 
-1. **工具链。** Wine 11.0、Xvfb、MinGW-w64 和 innoextract 1.10-dev 的官方来源与 SHA-256 记录在 [toolbox/toolchain.lock.json](toolbox/toolchain.lock.json)，按 [toolbox/README.md](toolbox/README.md) 放到 `.tools/reverse/`。
-2. **原厂引擎。** 下载官网公开的 Windows 安装包并解包（不运行安装器）：
+```bash
+git clone https://github.com/ShiTan-677/doubao-ime-linux.git
+cd doubao-ime-linux
+./install.sh
+```
 
-   ```bash
-   python3 scripts/download_official_samples.py windows
-   .tools/reverse/wine/usr/bin/innoextract -d local-samples/windows/payload local-samples/windows/DoubaoIME_Installer_0.9.2.7_release.exe
-   ```
+脚本会：
 
-   解包后应有 `local-samples/windows/payload/app/versions/v0.9.2.7/ImeService.exe`。
-3. **插件。**
+1. 用 apt 安装构建依赖（需要 sudo）；
+2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 0.9.2.7 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行；Wine 不安装到系统）；
+3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
+4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。
 
-   ```bash
-   M=$PWD/.tools/reverse/mingw/usr
-   cmake -S fcitx5 -B fcitx5/build -DCMAKE_INSTALL_PREFIX=/usr -DDOUBAO_MINGW_CC=$M/bin/x86_64-w64-mingw32-gcc-10-posix
-   PATH=$M/bin:$PATH LD_LIBRARY_PATH=$M/lib/x86_64-linux-gnu cmake --build fcitx5/build
-   (cd fcitx5/build && cpack) && sudo dpkg -i fcitx5/build/fcitx5-doubao_*.deb
-   ```
+约占 1.4 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
 
-4. **路径配置。** 引擎宿主默认在 `~/projects/software/doubao-ime-linux` 下找工具链和原厂文件。位置不同时写入 `~/.config/doubao-ime-linux/engine.env`：
+之后按 Ctrl+空格切到“豆包拼音”。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
 
-   ```sh
-   DOUBAO_IME_ROOT=/path/to/doubao-ime-linux
-   # 也可分别指定 DOUBAO_WINE_TOOLS、DOUBAO_PAYLOAD、DOUBAO_ENGINE_VERSION、DOUBAO_ENGINE_STATE
-   ```
+更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。
+卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除。
 
-5. 重启 Fcitx5（`fcitx5 -r -d`），在输入法列表中加入“豆包拼音”。GNOME Wayland 下若登录后仍是 IBus，见 [docs/engine.md](docs/engine.md#桌面环境) 的环境变量说明。
+## 开发
 
-卸载：`sudo apt remove fcitx5-doubao`，再删除 `~/.local/share/doubao-ime-linux`。
+手动构建插件：
+
+```bash
+cmake -S fcitx5 -B fcitx5/build -DCMAKE_INSTALL_PREFIX=/usr -DDOUBAO_MINGW_CC=x86_64-w64-mingw32-gcc-posix
+cmake --build fcitx5/build
+(cd fcitx5/build && cpack) && sudo apt install ./fcitx5/build/fcitx5-doubao_*.deb
+```
+
+引擎宿主从 `~/.config/doubao-ime-linux/engine.env` 读取 `DOUBAO_WINE_TOOLS`、`DOUBAO_PAYLOAD`、`DOUBAO_ENGINE_VERSION`、`DOUBAO_ENGINE_STATE`，也可以只设 `DOUBAO_IME_ROOT` 指向一个含 `.tools/reverse/wine` 和 `local-samples/windows/payload` 的检出。实验时请用单独的 `DOUBAO_ENGINE_STATE`，不要和正在运行的引擎共用 Wine 环境。逆向分析用到的工具版本记录在 [toolbox/](toolbox/README.md)。
 
 ## 语音
 

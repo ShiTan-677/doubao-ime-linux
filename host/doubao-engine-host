@@ -33,7 +33,9 @@ fi
 INNER=$(cat <<'SCRIPT'
 set -eu
 mkdir -m 1777 /tmp/.X11-unix
-/tools/usr/bin/Xvfb :88 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
+xvfb=/tools/usr/bin/Xvfb
+[ -x "$xvfb" ] || xvfb=/usr/bin/Xvfb
+"$xvfb" :88 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
 display_pid=$!
 /tools/opt/wine-stable/bin/wine ImeService.exe </dev/null >/dev/null 2>&1 &
 service_pid=$!
