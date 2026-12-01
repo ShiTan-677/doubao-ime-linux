@@ -24,12 +24,17 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/doubao-addon.conf" RENAME doubao.conf
 install(FILES data/doubao.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod")
 
 # Windows helpers that run inside the engine sandbox.
-foreach(helper engine-bridge signal_exit)
-  set(source "${CMAKE_CURRENT_SOURCE_DIR}/../host/${helper}.c")
-  add_custom_command(OUTPUT "${helper}.exe"
-                     COMMAND ${DOUBAO_MINGW_CC} -O2 -s -o "${helper}.exe" "${source}"
+foreach(helper engine-bridge.exe signal_exit.exe service-launcher.exe alias-shim.dll)
+  get_filename_component(name "${helper}" NAME_WE)
+  set(source "${CMAKE_CURRENT_SOURCE_DIR}/../host/${name}.c")
+  set(flags -O2 -s)
+  if(helper MATCHES "[.]dll$")
+    list(APPEND flags -shared)
+  endif()
+  add_custom_command(OUTPUT "${helper}"
+                     COMMAND ${DOUBAO_MINGW_CC} ${flags} -o "${helper}" "${source}"
                      DEPENDS "${source}" VERBATIM)
-  list(APPEND DOUBAO_HELPERS "${CMAKE_CURRENT_BINARY_DIR}/${helper}.exe")
+  list(APPEND DOUBAO_HELPERS "${CMAKE_CURRENT_BINARY_DIR}/${helper}")
 endforeach()
 add_custom_target(doubao-helpers ALL DEPENDS ${DOUBAO_HELPERS})
 install(PROGRAMS ../host/doubao-engine-host ${DOUBAO_HELPERS} DESTINATION "${DOUBAO_HOST_DIR}")

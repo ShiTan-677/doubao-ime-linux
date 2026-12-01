@@ -219,6 +219,6 @@ int main(int argc, char **argv) {
     if (!missing && argc > 2 && strcmp(argv[2], "--type-nihao") == 0) result = type_example(module, "nihao");
     if (!missing && argc > 3 && strcmp(argv[2], "--type") == 0) result = type_example(module, argv[3]);
     if (!missing && argc > 2 && strcmp(argv[2], "--session") == 0) result = session(module);
-    FreeLibrary(module);
+    /* No FreeLibrary: newer versions leave a worker thread running in rpc.dll. */
     return result;
 }

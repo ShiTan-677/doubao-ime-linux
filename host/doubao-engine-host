@@ -15,10 +15,11 @@ ROOT=${DOUBAO_IME_ROOT:-$HOME/projects/software/doubao-ime-linux}
 TOOLS=${DOUBAO_WINE_TOOLS:-$ROOT/.tools/reverse/wine}
 PAYLOAD=${DOUBAO_PAYLOAD:-$ROOT/local-samples/windows/payload}
 HELPER=${DOUBAO_HELPER:-$HERE/engine-bridge.exe}
-VERSION=${DOUBAO_ENGINE_VERSION:-v0.9.2.7}
+VERSION=${DOUBAO_ENGINE_VERSION:-v1.0.0.23}
 STATE=${DOUBAO_ENGINE_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux/engine}
 
-for path in "$TOOLS" "$PAYLOAD/app/versions/$VERSION" "$HELPER"; do
+for path in "$TOOLS" "$PAYLOAD/app/versions/$VERSION" "$HELPER" \
+    "$HERE/service-launcher.exe" "$HERE/alias-shim.dll"; do
     [ -e "$path" ] || { echo "doubao-engine-host: missing $path" >&2; exit 2; }
 done
 mkdir -p -m 700 "$STATE"
@@ -37,7 +38,23 @@ xvfb=/tools/usr/bin/Xvfb
 [ -x "$xvfb" ] || xvfb=/usr/bin/Xvfb
 "$xvfb" :88 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
 display_pid=$!
-/tools/opt/wine-stable/bin/wine ImeService.exe </dev/null >/dev/null 2>&1 &
+# The service opens its dictionaries through DOS device aliases, which Wine
+# resolves only via dosdevices/<name>; alias-shim.dll reports each alias here.
+aliases=/state/prefix/.doubao-aliases
+if [ -f "$aliases" ]; then
+    while IFS= read -r name; do rm -f -- "/state/prefix/dosdevices/$name"; done <"$aliases"
+    rm -f "$aliases"
+fi
+mkfifo -m 600 /tmp/doubao-alias
+while IFS=$'\t' read -r op name target; do
+    case $name in '' | .* | *[!a-z0-9._-]*) continue ;; esac
+    case $op in
+    add) [ -d "$target" ] && ln -sfn -- "$target" "/state/prefix/dosdevices/$name" &&
+        printf '%s\n' "$name" >>"$aliases" ;;
+    del) rm -f -- "/state/prefix/dosdevices/$name" ;;
+    esac
+done <>/tmp/doubao-alias &
+/tools/opt/wine-stable/bin/wine /service-launcher.exe 'Z:\alias-shim.dll' ImeService.exe </dev/null >/dev/null 2>&1 &
 service_pid=$!
 stop() {
     # Signal the service's own exit event so it flushes the user dictionary.
@@ -68,10 +85,13 @@ exec bwrap --unshare-all --die-with-parent --new-session --hostname doubao-ime \
     --ro-bind /etc/nsswitch.conf /etc/nsswitch.conf --ro-bind /etc/fonts /etc/fonts \
     --ro-bind "$(realpath "$TOOLS")" /tools --ro-bind "$PAYLOAD" /samples \
     --ro-bind "$HELPER" /helper.exe --ro-bind "$HERE/signal_exit.exe" /signal_exit.exe \
+    --ro-bind "$HERE/service-launcher.exe" /service-launcher.exe \
+    --ro-bind "$HERE/alias-shim.dll" /alias-shim.dll \
     --bind "$STATE" /state \
     --tmpfs /tmp --tmpfs /home --proc /proc --dev /dev \
     --unsetenv WAYLAND_DISPLAY --unsetenv DBUS_SESSION_BUS_ADDRESS \
     --setenv DISPLAY :88 --setenv WINEPREFIX /state/prefix --setenv WINEARCH win64 \
+    --setenv DOUBAO_ALIAS_FIFO 'Z:\tmp\doubao-alias' \
     --setenv WINEDEBUG -all --setenv WINEDLLOVERRIDES "mscoree,mshtml=" \
     --setenv WINEPATH 'Z:\tools\usr\x86_64-w64-mingw32\lib' \
     --setenv WINESERVER /tools/opt/wine-stable/bin/wineserver \
