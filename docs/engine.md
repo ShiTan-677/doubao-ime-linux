@@ -1,6 +1,6 @@
 # 原厂拼音引擎：接入方式与已查明的行为
 
-以下结论针对 Windows 0.9.2.7 的 `ImeService.exe`，在 Ubuntu 22.04 + Wine 11.0 上实测（2026-12-01）。其他版本需重新核对。
+以下结论针对 Windows 1.0.0.23 的 `ImeService.exe`，在 Ubuntu 22.04 + Wine 11.0 上实测（2026-12-01），与此前使用的 0.9.2.7 逐项对比过，不同之处单独注明。其他版本需重新核对。
 
 ## 宿主协议
 
@@ -14,35 +14,54 @@
 | `<id> READ` | 只读取快照 |
 | `<id> QUIT` | 离开焦点并退出，无回复 |
 
-快照为单行 JSON：`key_result`、`preedit`、`candidates_text`（换行分隔的完整候选列表）、`selected`（全局高亮下标）、`commit`（读取一次即被消费）。桥接源码为 `host/engine-bridge.c`，原厂命名管道为 `\\.\pipe\ObricIme\oime-server`，接口签名为本项目实测得出。
+快照为单行 JSON：`key_result`、`preedit`、`candidates_text`（换行分隔的完整候选列表）、`selected`（全局高亮下标）、`commit`（读取一次即被消费）。桥接源码为 `host/engine-bridge.c`，原厂命名管道为 `\\.\pipe\ObricIme\oime-server`，接口签名为本项目实测得出。1.0.0.23 的 `rpc.dll` 与 0.9.2.7 相比只多一个 C++ 导出，桥接用到的接口和管道名都没有变化。
 
 `key_result`：0 未处理（应透传）、1 已处理/组合中、2 取消、3 上屏。
 
+## Wine 兼容：词库目录的 DOS 设备别名
+
+1.0.0.23 启动时用 `DefineDosDeviceW` 给系统词库（`files\data\dict`）、用户词库（`%APPDATA%\DoubaoIme\dict`）和 `%APPDATA%\DoubaoIme\EngineSync` 各起一个别名 `DoubaoImeDict-<随机 GUID>`，之后经 `\\.\<别名>\...` 打开这些目录；别名打不开就初始化失败并退出，管道不会出现。这正是此前桥接一直等不到就绪的原因。
+
+Wine 11 的 `DefineDosDeviceW` 只在对象管理器里建立符号链接，而它的文件路径解析只认 `$WINEPREFIX/dosdevices/<名字>` 这个 Unix 符号链接，所以别名在 Wine 下永远打不开（旧版 Wine 的 `DefineDosDeviceW` 会建这个符号链接）。处理方式：
+
+- `host/service-launcher.c`：挂起启动 `ImeService.exe`，在加载器完成、入口点尚未执行时注入 `alias-shim.dll`，再恢复运行；退出码与服务一致。
+- `host/alias-shim.c`：只替换服务主程序对 `DefineDosDeviceW` 的导入。原函数照常调用，成功后把 `add <名字> <Unix 目标路径>`（或删除时的 `del <名字>`）写入沙箱内的 FIFO `/tmp/doubao-alias`，并等到别名可以打开再返回。
+- 宿主脚本在沙箱里读取该 FIFO，创建 `prefix/dosdevices/<小写名字>` 符号链接，名字记在 `prefix/.doubao-aliases`，下次启动时先清理。
+
+对 0.9.2.7 这套机制不起作用也无副作用，同一个宿主可以运行两个版本。
+
 ## 按键行为
 
-- `, . ; [ ] - = / \ '` 等未加 Shift 的标点由引擎转为中文标点；组合中按逗号会先上屏首选再接“，”。
-- 数字键按当前页选词；空格上屏首选；回车上屏原始字母。
-- 每页 6 个候选：`-` `=` 与 PgUp/PgDn 翻页，上下键按页移动、左右键逐个移动高亮。
+1.0.0.23 与 0.9.2.7 的按键行为相同（同一套用例逐键比对）：
+
+- 无组合时，`,` `.` `;` `[` `]` `\` `'` `` ` `` 由引擎转为中文标点（，。；【】、‘·）；`-` `=` `/` 原样透传。
+- 组合中按 `,` 或 `;` 先上屏首选再接中文标点。
+- 数字键按当前页选词；空格上屏首选；回车上屏原始字母；Esc 取消（`key_result` 为 2）；退格删一个字母。
+- 组合中 `.` `]` `=` PgDn 向后翻页，`[` `-` PgUp 以及非首页上的 `,` 向前翻页；上下键按页移动、左右键逐个移动高亮。
+- 一页通常 6 个候选，但候选较宽（例如颜文字）时一页会少于 6 个，此时翻页后的 `selected` 与按 6 个分页的推算对不上。
 - 单引号手动分隔音节。
-- **Shift 状态不生效**：`RpcPipe_KeyDown` 不读取修饰键，Shift+1 得到“1”，Shift+字母得到小写拼音。插件因此自行处理带 Shift 的标点和大写字母。
+- 候选中含 emoji、颜文字和 ⑩ 等符号，两版相同。
+- **Shift 状态不生效**：`RpcPipe_KeyDown` 不读取修饰键，Shift+字母得到小写拼音。Shift+1 在 0.9.2.7 上屏“1”，在 1.0.0.23 被透传。插件自行处理带 Shift 的标点和大写字母，也不会在无组合时把数字键交给引擎，所以这一差异不影响使用。
 
 ## 延迟
 
-稳定后每键约 13 ms（插件经 D-Bus 端到端约 20 ms）。启动后的头一两个键需 0.2–0.9 s 加载词库，插件在就绪时先发几个键预热。个别组合偶有约 190 ms 的停顿。联网与断网无差别。
+稳定后每键中位数约 13 ms，95% 在 19 ms 以内（630 键连续输入；0.9.2.7 为 17 ms / 22 ms）；插件经 D-Bus 端到端约 20 ms。启动后的头一两个键需 0.2–1.1 s 加载词库，插件在就绪时先发几个键预热。首次初始化 Wine 环境约 7 s，之后启动约 2.5 s 就绪。个别组合偶有约 100–280 ms 的停顿。联网与断网无差别。
 
 ## 用户词库
 
-- 位置：`%APPDATA%\DoubaoIme\dict\`，共 8 个固定大小的文件（`usr.dat`、`usr_bigram.dat`、`usr_history_bigram.dat`、`usr_enhance.dat`、`common_phrase_dict.dat`、`usr_url.dat`、`usr_emailaddress.dat`、`asr_user_ner_dict.dat`）。
-- **每 50 次选词或上屏自动保存一次**；首次保存时创建全部文件。运行期间的学习立即生效，两次保存之间的部分只在内存中。
+- 位置：`%APPDATA%\DoubaoIme\dict\`。1.0.0.23 有 7 个固定大小的 `.dat` 文件（`usr.dat`、`usr_bigram.dat`、`usr_history_bigram.dat`、`usr_enhance.dat`、`usr_url.dat`、`usr_emailaddress.dat`、`asr_user_ner_dict.dat`）和一个 `engine_storage.leveldb` 目录；0.9.2.7 另有 `common_phrase_dict.dat`。
+- **每 50 次选词或上屏自动保存一次**（1.0.0.23 连续 110 次选词，恰在第 50、100 次后写入）；首次保存时创建全部 `.dat` 文件。运行期间的学习立即生效，两次保存之间的部分只在内存中。
 - 正常退出不会补存，重启最多丢失最近 49 次选词，与原版一致。
 - 少于 50 次选词的测试无法观察到保存。
+- 从 0.9.2.7 升级时沿用原有引擎数据即可：在 0.9.2.7 中选了 50 次的词，在 1.0.0.23 中从默认第 4 位升到第 2 位（0.9.2.7 中为第 1 位），说明旧词频被读入但权重有差异；退回 0.9.2.7 仍可使用。
 
 ## 引擎数据目录
 
 - Wine 环境首次初始化若被中断会无法再启动。宿主在初始化成功后写入 `prefix/.doubao-initialized`，缺少该标记时重建。
 - 原厂崩溃上报组件（parfait）在 Wine 下每次启动写入约 3 个 90 MB 的转储，宿主每次启动前清空并将目录设为只读。
-- 设置保存在 `%APPDATA%\DoubaoIme\conf\config.json`（双拼方案、模糊音、云候选、翻页键等），可作为日后设置界面的读写对象。
+- 设置保存在 `%APPDATA%\DoubaoIme\conf\config.json`（双拼方案、模糊音、云候选、翻页键等），可作为日后设置界面的读写对象。1.0.0.23 的配置为 `schemaVersion` 16，默认翻页键为逗号句号、减号等号和方括号。
 - 退出时宿主先设置原厂的 `Local\DoubaoIme_ExitEvent`（`host/signal_exit.c`），再结束 Wine。
+- 1.0.0.23 增加了账号 SDK、WebView2 和超级互传运行时；在断网沙箱里它们只记录错误，不影响拼音。
 
 ## 桌面环境
 
@@ -56,4 +75,6 @@ Fcitx5 的左 Shift 默认是“临时切换到英文”，右 Shift 被 vinput 
 
 ## 版本迁移
 
-官网 Windows 版本已到 1.0.0.23，用现有桥接无法就绪，通信接口需要重新核对。1.0.0.23 增加了账号 SDK 与 WebView2。
+- 官网下载接口（`https://shurufa.doubao.com/api/v1/app/download_url?platform=windows`）在 2026-12-01 返回的已是 1.1.1.12（2026-11-23 发布）。1.0.0.23 的安装包仍在同一 CDN 路径上，`install.sh` 固定使用它，SHA-256 为重新下载后计算所得，MD5 与 CDN 的 ETag 一致。
+- 1.1.1.12 不再需要上述别名处理，桥接能就绪，候选、选词和上屏都正常，但 `RpcPipe_GetCompTextUtf8` 始终返回空串，插件因此显示不出拼音组合。1.1.1.12 的 `rpc.dll` 新增了 V2 / 流式上屏和 Epoch 焦点等一组接口，组合文本可能改由这些接口提供，需要另行分析。
+- 1.1.1.12 的 `rpc.dll` 会留下一个后台线程，桥接因此退出时不再卸载 `rpc.dll`，否则进程会在已卸载的代码里崩溃。

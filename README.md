@@ -14,7 +14,7 @@
 | 设置界面、皮肤、账号、词库同步 | 未开始 | |
 | IBus | 暂缓 | 先做 Fcitx5，引擎接口与框架无关，之后补 IBus 前端 |
 
-已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上验证。原厂引擎版本为 Windows 0.9.2.7。
+已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上验证。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，尚未适配，见 [docs/engine.md](docs/engine.md#版本迁移)）。
 
 ## 架构
 
@@ -22,12 +22,13 @@
 应用 ──▶ Fcitx5 ──▶ fcitx5-doubao.so ──stdin/stdout──▶ doubao-engine-host
                                                         └─ bubblewrap（断网、独立文件系统）
                                                            ├─ Xvfb（不可见的虚拟显示）
-                                                           ├─ Wine 11：ImeService.exe（原厂引擎）
+                                                           ├─ Wine 11：service-launcher.exe ─▶ ImeService.exe（原厂引擎，带 alias-shim.dll）
                                                            └─ engine-bridge.exe ──rpc.dll──▶ 原厂命名管道
 ```
 
 - 引擎在断网沙箱中运行，打字内容不会离开本机。Wine 环境保存在 `~/.local/share/doubao-ime-linux/engine`，用户词库随之持久保存。
-- 插件在 Fcitx5 加载时后台启动引擎，约 2 秒就绪，之后每个按键同步往返约 13–20 ms。引擎未就绪或异常时按键直接透传，并自动重启引擎。
+- 插件在 Fcitx5 加载时后台启动引擎，约 2.5 秒就绪，之后每个按键同步往返约 13–20 ms。引擎未就绪或异常时按键直接透传，并自动重启引擎。
+- 1.0.0.23 经 DOS 设备别名打开词库目录，Wine 无法解析这种别名；`alias-shim.dll` 把别名同步为 Wine 能识别的符号链接，详见 [docs/engine.md](docs/engine.md#wine-兼容词库目录的-dos-设备别名)。
 - 带 Shift 的标点（！？：（）《》等）由插件转换，因为原厂引擎收不到 Shift 状态；其余按键行为均来自原厂引擎。
 
 细节和已查明的引擎行为见 [docs/engine.md](docs/engine.md)。
@@ -45,15 +46,15 @@ cd doubao-ime-linux
 脚本会：
 
 1. 用 apt 安装构建依赖（需要 sudo）；
-2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 0.9.2.7 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行；Wine 不安装到系统）；
+2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.0.0.23 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
 4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。
 
-约占 1.4 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
+约占 2 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
 
 之后按 Ctrl+空格切到“豆包拼音”。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
 
-更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。
+更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
 卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除。
 
 ## 开发

@@ -16,9 +16,11 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux
 RUNTIME=$DATA/runtime
 CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/doubao-ime-linux
 
-ENGINE_VERSION=v0.9.2.7
-INSTALLER_URL=https://lf-wave.doubaocdn.com/obj/doubao-ime/app/windows/DoubaoIME_Installer_0.9.2.7_release.exe
-INSTALLER_SHA256=d777027cc822a67dac04ba502616f6e6216a54c06681e21f8f45ef0a89cec5db
+# Official installer on the CDN that the site's download API
+# (https://shurufa.doubao.com/api/v1/app/download_url?platform=windows) points to.
+ENGINE_VERSION=v1.0.0.23
+INSTALLER_URL=https://lf-wave.doubaocdn.com/obj/doubao-ime/app/windows/DoubaoIME_Installer_1.0.0.23_release.exe
+INSTALLER_SHA256=16cc266ca5818af98c3c8320478aa9e188ff93e36b5beefbbfa88405586c7e72
 WINE_DEBS=(
     "pool/main/w/wine/wine-stable_11.0.0.0~jammy-1_amd64.deb 2866ffa79a28cbe64128f18a9172f8ba6dd7c2ff0c9491a92a8e6816faff8f1f"
     "pool/main/w/wine/wine-stable-amd64_11.0.0.0~jammy-1_amd64.deb 39d85b8f51728e44b5186a43126498149a885d49008ec31ac41f4548be8773bf"
@@ -114,7 +116,7 @@ confirm() {
     cat <<EOF
 This will:
   - install build dependencies with apt (sudo): ${APT_PACKAGES[*]}
-  - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 250 MB),
+  - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 450 MB),
     verify them and unpack them into $RUNTIME
   - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)
   - write $CONFIG_DIR/engine.env
@@ -171,6 +173,8 @@ unpack_engine() {
     "$RUNTIME/bin/innoextract" -q -d "$RUNTIME/payload.new" "$installer"
     [ -f "$RUNTIME/payload.new/app/versions/$ENGINE_VERSION/ImeService.exe" ] || die "the installer did not contain ImeService.exe"
     rm -rf "$RUNTIME/payload" && mv "$RUNTIME/payload.new" "$RUNTIME/payload"
+    # Installers of earlier pinned versions are no longer needed.
+    find "$RUNTIME/downloads" -maxdepth 1 -name 'DoubaoIME_Installer_*' ! -name "$(basename "$installer")" -delete
 }
 
 build_plugin() {
