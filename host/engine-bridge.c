@@ -39,6 +39,98 @@ static void json_string(const char *text) {
     putchar('"');
 }
 
+static unsigned long long press(KeyDown key, unsigned int vk) {
+    unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
+    return key(pipe_address, vk, flags, "");
+}
+
+static int read_selected(ReadCandidates candidates) {
+    char choices[4096];
+    int selected = -1;
+    unsigned int flag1 = 0, flag2 = 0;
+    return candidates(pipe_address, choices, sizeof(choices), &selected, &flag1, &flag2) < 0 ? -1 : selected;
+}
+
+/* Whether `after` is `before` with `typed` appended. Syllable separators are
+ * ignored because the engine may re-split the letters when the key arrives.
+ */
+static int typed_after(const char *before, const char *after, char typed) {
+    for (;;) {
+        while (*before == '\'') ++before;
+        while (*after == '\'') ++after;
+        if (!*before) return after[0] == typed && !after[1];
+        if (*before++ != *after++) return 0;
+    }
+}
+
+/* Press digit 1-9 on the engine's current page. Returns 1 and sets *result
+ * when the digit selected a candidate. When the page is shorter, the engine
+ * takes the digit as typed input instead; that is undone with Backspace,
+ * which also returns the engine to its first page, and 0 is returned.
+ */
+static int try_digit(KeyDown key, ReadComposition composition, int digit, unsigned long long *result) {
+    char before[4096] = {0}, after[4096] = {0};
+    int cursor = 0;
+    if (digit < 1 || digit > 9 || composition(pipe_address, before, sizeof(before) - 1, &cursor) < 0) return 0;
+    *result = press(key, '0' + digit);
+    /* The composition can lag behind the key; a digit always changes it. */
+    for (int wait = 0; wait < 50; ++wait) {
+        if (composition(pipe_address, after, sizeof(after) - 1, &cursor) < 0) return 1;
+        if (strcmp(after, before) != 0) break;
+        Sleep(2);
+    }
+    if (!typed_after(before, after, '0' + digit)) return 1;
+    press(key, VK_BACK);
+    return 0;
+}
+
+/* Page forward from the first page; returns the highlighted (first) index. */
+static int page_forward(KeyDown key, ReadCandidates candidates, int pages) {
+    for (int i = 0; i < pages; ++i) press(key, VK_NEXT);
+    return read_selected(candidates);
+}
+
+/* Commit candidate `index` of the full list. The engine selects with digits
+ * relative to its own page, and its pages hold at most six candidates but
+ * often fewer: a page with wide candidates (kaomoji, English phrases) is
+ * shorter, and some candidates cannot be reached with a digit at all. So page
+ * forward until the candidate is within six of the page start and try the
+ * digit there; failing that, highlight the candidate with the arrow keys and
+ * commit it with Space. Paging is slow (tens of milliseconds) and changes how
+ * the engine treats Enter for the rest of the composition, as it does when a
+ * user pages, so the first page is always tried without it.
+ */
+static unsigned long long select_candidate(KeyDown key, ReadComposition composition,
+                                           ReadCandidates candidates, int index) {
+    unsigned long long result = 0;
+    if (read_selected(candidates) != 0) return 0;
+    if (index < 6 && try_digit(key, composition, index + 1, &result)) return result;
+    int start = 0, pages = 0;
+    while (pages < 32) {
+        if (start > 0 && index - start < 6) {
+            if (try_digit(key, composition, index - start + 1, &result)) return result;
+            /* Backspace returned the engine to its first page. */
+            start = page_forward(key, candidates, pages);
+            break;
+        }
+        press(key, VK_NEXT);
+        int next = read_selected(candidates);
+        if (next <= start) break;
+        if (next > index) {
+            press(key, VK_PRIOR);
+            break;
+        }
+        start = next;
+        ++pages;
+    }
+    int selected = read_selected(candidates);
+    for (int step = 0; step < 32 && selected >= 0 && selected < index; ++step) {
+        press(key, VK_RIGHT);
+        selected = read_selected(candidates);
+    }
+    return selected == index ? press(key, VK_SPACE) : 0;
+}
+
 static int json_snapshot(HMODULE module, unsigned long long id, unsigned long long key_result) {
     ReadText commit;
     ReadComposition composition;
@@ -77,13 +169,19 @@ static int session(HMODULE module) {
     FocusIn focus;
     FocusOut unfocus;
     KeyDown key;
+    ReadComposition composition;
+    ReadCandidates candidates;
     FARPROC raw_focus = GetProcAddress(module, "RpcPipe_FocusIn");
     FARPROC raw_unfocus = GetProcAddress(module, "RpcPipe_FocusOut");
     FARPROC raw_key = GetProcAddress(module, "RpcPipe_KeyDown");
+    FARPROC raw_composition = GetProcAddress(module, "RpcPipe_GetCompTextUtf8");
+    FARPROC raw_candidates = GetProcAddress(module, "RpcPipe_GetCandidateListUtf8");
     memcpy(&focus, &raw_focus, sizeof(focus));
     memcpy(&unfocus, &raw_unfocus, sizeof(unfocus));
     memcpy(&key, &raw_key, sizeof(key));
-    if (!focus || !unfocus || !key) return 3;
+    memcpy(&composition, &raw_composition, sizeof(composition));
+    memcpy(&candidates, &raw_candidates, sizeof(candidates));
+    if (!focus || !unfocus || !key || !composition || !candidates) return 3;
     char line[128], operation[24];
     unsigned long long id, result;
     unsigned int vk, modifiers;
@@ -112,6 +210,8 @@ static int session(HMODULE module) {
             SetKeyboardState(states);
             unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
             result = key(pipe_address, vk, flags, "");
+        } else if (strcmp(operation, "SELECT") == 0 && fields == 3 && vk < 1024) {
+            result = select_candidate(key, composition, candidates, (int)vk);
         } else if (strcmp(operation, "QUIT") == 0 && fields == 2) {
             key(pipe_address, VK_ESCAPE, 1, "");
             unfocus(pipe_address);

@@ -27,7 +27,7 @@ constexpr unsigned kVkBack = 0x08, kVkTab = 0x09, kVkReturn = 0x0D, kVkEscape = 
                    kVkHome = 0x24, kVkLeft = 0x25, kVkUp = 0x26, kVkRight = 0x27,
                    kVkDown = 0x28, kVkDelete = 0x2E;
 
-// The engine pages its candidate list in steps of six.
+// Candidates per page shown in Fcitx. The engine's own pages hold up to six.
 constexpr int kPageSize = 6;
 
 // Keys the engine handles while a composition is open.
@@ -96,36 +96,32 @@ const char *shiftedPunctuation(fcitx::KeySym sym, bool &openDouble) {
 
 class DoubaoCandidateWord : public fcitx::CandidateWord {
 public:
-    DoubaoCandidateWord(DoubaoEngine *engine, std::string text, int indexInPage)
-        : CandidateWord(fcitx::Text(std::move(text))), engine_(engine),
-          indexInPage_(indexInPage) {}
+    DoubaoCandidateWord(DoubaoEngine *engine, std::string text, int index)
+        : CandidateWord(fcitx::Text(std::move(text))), engine_(engine), index_(index) {}
     void select(fcitx::InputContext *ic) const override {
-        engine_->sendKeyLater(ic, '1' + indexInPage_);
+        engine_->later(ic, DoubaoEngine::Action::Select, index_);
     }
 
 private:
     DoubaoEngine *engine_;
-    int indexInPage_;
+    int index_;
 };
 
-// Shows the engine's current page; paging and cursor moves are sent back to the
-// engine so its own state stays authoritative.
+// One page of the engine's candidate list. Paging and cursor moves only change
+// what is shown; a chosen candidate is committed by its index in the list.
 class DoubaoCandidateList : public fcitx::CandidateList,
                             public fcitx::PageableCandidateList,
                             public fcitx::CursorMovableCandidateList {
 public:
-    DoubaoCandidateList(DoubaoEngine *engine, fcitx::InputContext *ic, const Snapshot &snapshot)
-        : engine_(engine), ic_(ic), total_(static_cast<int>(snapshot.candidates.size())) {
+    DoubaoCandidateList(DoubaoEngine *engine, fcitx::InputContext *ic,
+                        const std::vector<std::string> &candidates, int page, int cursor)
+        : engine_(engine), ic_(ic), total_(static_cast<int>(candidates.size())), page_(page),
+          cursor_(cursor) {
         setPageable(this);
         setCursorMovable(this);
-        const int selected = std::clamp(snapshot.selected, 0, std::max(total_ - 1, 0));
-        page_ = selected / kPageSize;
-        cursor_ = selected % kPageSize;
         for (int i = page_ * kPageSize; i < std::min(total_, (page_ + 1) * kPageSize); ++i) {
-            const int index = i - page_ * kPageSize;
-            words_.push_back(
-                std::make_unique<DoubaoCandidateWord>(engine, snapshot.candidates[i], index));
-            labels_.emplace_back(std::to_string(index + 1) + ".");
+            words_.push_back(std::make_unique<DoubaoCandidateWord>(engine, candidates[i], i));
+            labels_.emplace_back(std::to_string(i - page_ * kPageSize + 1) + ".");
         }
     }
 
@@ -139,19 +135,19 @@ public:
 
     bool hasPrev() const override { return page_ > 0; }
     bool hasNext() const override { return (page_ + 1) * kPageSize < total_; }
-    void prev() override { engine_->sendKeyLater(ic_, kVkPrior); }
-    void next() override { engine_->sendKeyLater(ic_, kVkNext); }
+    void prev() override { engine_->later(ic_, DoubaoEngine::Action::Page, -1); }
+    void next() override { engine_->later(ic_, DoubaoEngine::Action::Page, 1); }
     bool usedNextBefore() const override { return page_ > 0; }
 
-    void prevCandidate() override { engine_->sendKeyLater(ic_, kVkLeft); }
-    void nextCandidate() override { engine_->sendKeyLater(ic_, kVkRight); }
+    void prevCandidate() override { engine_->later(ic_, DoubaoEngine::Action::Cursor, -1); }
+    void nextCandidate() override { engine_->later(ic_, DoubaoEngine::Action::Cursor, 1); }
 
 private:
     DoubaoEngine *engine_;
     fcitx::InputContext *ic_;
     int total_;
-    int page_ = 0;
-    int cursor_ = 0;
+    int page_;
+    int cursor_;
     std::vector<std::unique_ptr<DoubaoCandidateWord>> words_;
     std::vector<fcitx::Text> labels_;
 };
@@ -168,7 +164,7 @@ std::string hostCommand() {
 DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
     pendingTimer_ = instance_->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, 0, 0, [this](fcitx::EventSourceTime *, uint64_t) {
-            sendPendingKeys();
+            runPending();
             return true;
         });
     pendingTimer_->setEnabled(false);
@@ -206,6 +202,10 @@ void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &ev
         return;
     }
 
+    if (composing_ && !shown_.candidates.empty() && handleCandidateKey(ic, sym)) {
+        event.filterAndAccept();
+        return;
+    }
     if (sym >= FcitxKey_a && sym <= FcitxKey_z) {
         if (sendKey(ic, 'A' + (sym - FcitxKey_a))) {
             event.filterAndAccept();
@@ -215,7 +215,7 @@ void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &ev
     if (sym >= FcitxKey_A && sym <= FcitxKey_Z) {
         // Uppercase letters are English: finish any composition, then type the letter.
         if (composing_) {
-            sendKey(ic, kVkSpace);
+            handleCandidateKey(ic, FcitxKey_space);
             commitOutside(ic, std::string(1, static_cast<char>(sym)));
             event.filterAndAccept();
         }
@@ -223,7 +223,7 @@ void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &ev
     }
     if (const char *punct = shiftedPunctuation(sym, openDoubleQuote_)) {
         if (composing_) {
-            sendKey(ic, kVkSpace);
+            handleCandidateKey(ic, FcitxKey_space);
         }
         commitOutside(ic, punct);
         event.filterAndAccept();
@@ -244,9 +244,71 @@ void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &ev
     }
 }
 
+// Keys that act on the shown candidates. Returns false for keys the engine
+// should get, which includes everything on an unpaged first page that the
+// engine handles the same way.
+bool DoubaoEngine::handleCandidateKey(fcitx::InputContext *ic, fcitx::KeySym sym) {
+    const int highlighted = page_ * kPageSize + cursor_;
+    switch (sym) {
+    case FcitxKey_period: case FcitxKey_equal: case FcitxKey_bracketright:
+    case FcitxKey_Page_Down: case FcitxKey_Down:
+        turnPage(ic, 1);
+        return true;
+    case FcitxKey_minus: case FcitxKey_bracketleft: case FcitxKey_Page_Up: case FcitxKey_Up:
+        turnPage(ic, -1);
+        return true;
+    case FcitxKey_comma:
+        if (!pagedList_) {
+            return false;
+        }
+        turnPage(ic, -1);
+        return true;
+    case FcitxKey_Left:
+        moveCursor(ic, -1);
+        return true;
+    case FcitxKey_Right:
+        moveCursor(ic, 1);
+        return true;
+    case FcitxKey_space:
+        if (highlighted == 0) {
+            sendKey(ic, kVkSpace);
+        } else {
+            select(ic, highlighted);
+        }
+        return true;
+    case FcitxKey_Return: case FcitxKey_KP_Enter:
+        if (!paged_) {
+            return false;
+        }
+        select(ic, highlighted);
+        return true;
+    default:
+        break;
+    }
+    if (sym >= FcitxKey_1 && sym <= FcitxKey_9) {
+        const int index = page_ * kPageSize + static_cast<int>(sym - FcitxKey_1);
+        const int pageEnd = std::min(static_cast<int>(shown_.candidates.size()), (page_ + 1) * kPageSize);
+        if (index < pageEnd) {
+            select(ic, index);
+            return true;
+        }
+        // Past the last candidate the engine types the digit, but only on its
+        // first page; elsewhere the digit would pick from that page.
+        return page_ > 0;
+    }
+    return false;
+}
+
 bool DoubaoEngine::sendKey(fcitx::InputContext *ic, unsigned vk) {
+    return finish(ic, host_->key(vk));
+}
+
+bool DoubaoEngine::select(fcitx::InputContext *ic, int index) {
+    return finish(ic, host_->select(index));
+}
+
+bool DoubaoEngine::finish(fcitx::InputContext *ic, const std::optional<Snapshot> &snapshot) {
     const bool wasComposing = composing_;
-    auto snapshot = host_->key(vk);
     if (!snapshot) {
         clear(ic);
         return wasComposing;
@@ -255,20 +317,46 @@ bool DoubaoEngine::sendKey(fcitx::InputContext *ic, unsigned vk) {
     return wasComposing || composing_ || snapshot->keyResult != 0 || !snapshot->commit.empty();
 }
 
-void DoubaoEngine::sendKeyLater(fcitx::InputContext *ic, unsigned vk) {
+void DoubaoEngine::turnPage(fcitx::InputContext *ic, int delta) {
+    const int total = static_cast<int>(shown_.candidates.size());
+    const int page = std::clamp(page_ + delta, 0, std::max((total - 1) / kPageSize, 0));
+    pagedList_ = paged_ = true;
+    if (page != page_) {
+        page_ = page;
+        cursor_ = 0;
+        showPanel(ic);
+    }
+}
+
+void DoubaoEngine::moveCursor(fcitx::InputContext *ic, int delta) {
+    const int total = static_cast<int>(shown_.candidates.size());
+    const int index = std::clamp(page_ * kPageSize + cursor_ + delta, 0, std::max(total - 1, 0));
+    paged_ = true;
+    page_ = index / kPageSize;
+    cursor_ = index % kPageSize;
+    showPanel(ic);
+}
+
+void DoubaoEngine::later(fcitx::InputContext *ic, Action action, int value) {
     // Candidate clicks and paging arrive while the UI still uses the current
     // candidate list; replacing it must wait until the event loop runs again.
-    pendingKeys_.emplace_back(ic->watch(), vk);
+    pending_.push_back({ic->watch(), action, value});
     pendingTimer_->setTime(fcitx::now(CLOCK_MONOTONIC));
     pendingTimer_->setOneShot();
 }
 
-void DoubaoEngine::sendPendingKeys() {
-    auto pending = std::move(pendingKeys_);
-    pendingKeys_.clear();
-    for (auto &[ref, vk] : pending) {
-        if (auto *ic = ref.get()) {
-            sendKey(ic, vk);
+void DoubaoEngine::runPending() {
+    auto pending = std::move(pending_);
+    pending_.clear();
+    for (auto &[ref, action, value] : pending) {
+        auto *ic = ref.get();
+        if (!ic || !composing_ || owner_.get() != ic) {
+            continue;
+        }
+        switch (action) {
+        case Action::Select: select(ic, value); break;
+        case Action::Page: turnPage(ic, value); break;
+        case Action::Cursor: moveCursor(ic, value); break;
         }
     }
 }
@@ -279,20 +367,33 @@ void DoubaoEngine::apply(fcitx::InputContext *ic, const Snapshot &snapshot) {
         ic->commitString(snapshot.commit);
     }
     composing_ = !snapshot.preedit.empty() || !snapshot.candidates.empty();
+    if (snapshot.preedit != shown_.preedit || snapshot.candidates != shown_.candidates) {
+        page_ = cursor_ = 0;
+        pagedList_ = false;
+    }
+    if (!composing_) {
+        paged_ = false;
+    }
+    shown_ = snapshot;
+    showPanel(ic);
+}
+
+void DoubaoEngine::showPanel(fcitx::InputContext *ic) {
     auto &panel = ic->inputPanel();
     panel.reset();
-    if (!snapshot.preedit.empty()) {
+    if (!shown_.preedit.empty()) {
         fcitx::Text preedit;
-        preedit.append(snapshot.preedit, fcitx::TextFormatFlag::Underline);
-        preedit.setCursor(static_cast<int>(snapshot.preedit.size()));
+        preedit.append(shown_.preedit, fcitx::TextFormatFlag::Underline);
+        preedit.setCursor(static_cast<int>(shown_.preedit.size()));
         if (ic->capabilityFlags().test(fcitx::CapabilityFlag::Preedit)) {
             panel.setClientPreedit(preedit);
         } else {
             panel.setPreedit(preedit);
         }
     }
-    if (!snapshot.candidates.empty()) {
-        panel.setCandidateList(std::make_unique<DoubaoCandidateList>(this, ic, snapshot));
+    if (!shown_.candidates.empty()) {
+        panel.setCandidateList(
+            std::make_unique<DoubaoCandidateList>(this, ic, shown_.candidates, page_, cursor_));
     }
     ic->updatePreedit();
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
@@ -300,6 +401,9 @@ void DoubaoEngine::apply(fcitx::InputContext *ic, const Snapshot &snapshot) {
 
 void DoubaoEngine::clear(fcitx::InputContext *ic) {
     composing_ = false;
+    shown_ = Snapshot();
+    page_ = cursor_ = 0;
+    pagedList_ = paged_ = false;
     ic->inputPanel().reset();
     ic->updatePreedit();
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);

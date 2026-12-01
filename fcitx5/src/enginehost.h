@@ -35,6 +35,8 @@ public:
 
     bool ready() const { return ready_; }
     std::optional<Snapshot> key(unsigned vk);
+    // Commits candidate `index` of the whole list, whatever page the engine shows.
+    std::optional<Snapshot> select(int index);
     std::optional<Snapshot> reset();
 
 private:

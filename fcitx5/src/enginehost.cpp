@@ -23,6 +23,8 @@ namespace doubao {
 namespace {
 
 constexpr int kKeyTimeoutMs = 800;
+// Selecting may page the engine and walk its highlight, a few keys in a row.
+constexpr int kSelectTimeoutMs = 2000;
 constexpr int kWarmupTimeoutMs = 5000;
 constexpr size_t kMaxLine = 128 * 1024;
 
@@ -298,6 +300,13 @@ std::optional<Snapshot> EngineHost::key(unsigned vk) {
         return std::nullopt;
     }
     return request("KEY " + std::to_string(vk) + " 0", kKeyTimeoutMs);
+}
+
+std::optional<Snapshot> EngineHost::select(int index) {
+    if (!ready_) {
+        return std::nullopt;
+    }
+    return request("SELECT " + std::to_string(index), kSelectTimeoutMs);
 }
 
 std::optional<Snapshot> EngineHost::reset() {
