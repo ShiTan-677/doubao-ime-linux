@@ -92,8 +92,10 @@ static int page_forward(KeyDown key, ReadCandidates candidates, int pages) {
 
 /* Commit candidate `index` of the full list. The engine selects with digits
  * relative to its own page, and its pages hold at most six candidates but
- * often fewer: a page with wide candidates (kaomoji, English phrases) is
- * shorter, and some candidates cannot be reached with a digit at all. So page
+ * often fewer: its candidate window lays a page out as a row of six cells and
+ * wide candidates (kaomoji, English phrases) take several. Before any paging
+ * the window is a fixed-width bar, and first-page candidates cut off from the
+ * bar cannot be picked with a digit. So page
  * forward until the candidate is within six of the page start and try the
  * digit there; failing that, highlight the candidate with the arrow keys and
  * commit it with Space. Paging is slow (tens of milliseconds) and changes how
