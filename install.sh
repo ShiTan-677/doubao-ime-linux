@@ -253,4 +253,4 @@ build_plugin
 write_config
 activate
 check_framework
-step "Done. The engine starts in the background the first time 豆包拼音 is used (about 10 s on first run)."
+step "Done. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run)."

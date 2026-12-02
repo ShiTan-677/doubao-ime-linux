@@ -23,7 +23,7 @@ for path in "$TOOLS" "$PAYLOAD/app/versions/$VERSION" "$HELPER" \
     [ -e "$path" ] || { echo "doubao-engine-host: missing $path" >&2; exit 2; }
 done
 mkdir -p -m 700 "$STATE"
-# A prefix whose first start was interrupted is unusable; rebuild it.
+# A prefix whose Wine setup never finished holds no user data; rebuild it.
 [ -f "$STATE/prefix/.doubao-initialized" ] || rm -rf "$STATE/prefix"
 # The bundled crash reporter writes ~90 MB minidumps on every start under Wine.
 CRASH="$STATE/prefix/drive_c/users/$USER/AppData/Roaming/DoubaoIme/parfait/Crash/reports"
@@ -38,6 +38,19 @@ xvfb=/tools/usr/bin/Xvfb
 [ -x "$xvfb" ] || xvfb=/usr/bin/Xvfb
 "$xvfb" :88 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
 display_pid=$!
+# Wine marks a prefix as set up right away but keeps the new registry in
+# memory, saving it every 30 s or when wineserver exits. A prefix killed in
+# between has no registry and never works again, so set it up in a step of its
+# own and mark it only after wineserver has exited and saved. Prefixes marked
+# too early by older versions of this script are set up again in place and
+# keep their marker, so an interrupted repair never removes user data.
+if [ ! -f /state/prefix/.doubao-initialized ] ||
+    ! grep -qF '[Software\\Microsoft\\Windows NT\\CurrentVersion]' /state/prefix/system.reg 2>/dev/null; then
+    rm -f /state/prefix/.update-timestamp
+    /tools/opt/wine-stable/bin/wine wineboot -u </dev/null >/dev/null 2>&1
+    /tools/opt/wine-stable/bin/wineserver -k
+    touch /state/prefix/.doubao-initialized
+fi
 # The service opens its dictionaries through DOS device aliases, which Wine
 # resolves only via dosdevices/<name>; alias-shim.dll reports each alias here.
 aliases=/state/prefix/.doubao-aliases
@@ -67,7 +80,6 @@ stop() {
 trap stop EXIT
 for attempt in $(seq 1 40); do
     if timeout 6 /tools/opt/wine-stable/bin/wine /helper.exe rpc.dll --query </dev/null >/dev/null 2>&1; then
-        touch /state/prefix/.doubao-initialized
         printf '{"version":1,"event":"ready"}\n'
         /tools/opt/wine-stable/bin/wine /helper.exe rpc.dll --session
         exit $?
