@@ -31,6 +31,8 @@ Wine 11 的 `DefineDosDeviceW` 只在对象管理器里建立符号链接，而�
 
 对 0.9.2.7 这套机制不起作用也无副作用，同一个宿主可以运行两个版本。
 
+这是 Wine 的缺陷，Wine 自带的 `subst` 同样受影响（`subst Q: C:\windows` 之后打不开 `Q:\` 下的文件），11.0 和 11.20 都能复现。上游报告为 [Wine bug 60888](https://bugs.winehq.org/show_bug.cgi?id=60888)，本项目在其中补充了命名别名的情况和复现程序；同类问题还有 [bug 60620](https://bugs.winehq.org/show_bug.cgi?id=60620)（`\??\GLOBALROOT`）。Wine 修复后，新版 Wine 上可以不再注入 `alias-shim.dll`。
+
 ## 按键行为
 
 1.0.0.23 与 0.9.2.7 的按键行为相同（同一套用例逐键比对）：

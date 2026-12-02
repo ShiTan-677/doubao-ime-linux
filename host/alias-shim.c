@@ -8,6 +8,7 @@
  * the alias fails.  This DLL wraps the service's DefineDosDeviceW import and
  * asks the sandbox shell (doubao-engine-host) to mirror each alias as that
  * symlink, which is what older Wine versions did themselves.
+ * Upstream: https://bugs.winehq.org/show_bug.cgi?id=60888
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
