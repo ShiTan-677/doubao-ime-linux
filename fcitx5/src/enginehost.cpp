@@ -165,6 +165,13 @@ EngineHost::EngineHost(fcitx::EventLoop &loop, std::string command,
 
 EngineHost::~EngineHost() { stop(); }
 
+void EngineHost::restart() {
+    stop();
+    restartTimer_->setEnabled(false);
+    failures_ = 0;
+    start();
+}
+
 void EngineHost::start() {
     int in[2], out[2];
     if (pipe2(in, O_CLOEXEC) != 0) {

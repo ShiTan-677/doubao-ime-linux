@@ -75,9 +75,25 @@ Fcitx 的候选框是一行列表，没有网格，也就没有“占几格”�
 
 - Wine 新建环境时立即写入 `.update-timestamp`，注册表却只在内存里，每 30 秒或 `wineserver` 退出时才写盘。在这之前被强制结束（Fcitx5 崩溃、注销等）的环境没有注册表，Wine 也不会再重做初始化，之后每次启动都卡在第一个请求上。因此宿主先单独运行 `wineboot -u`，再用 `wineserver -k` 让它保存并退出，然后才写 `prefix/.doubao-initialized` 并启动服务。缺少标记的环境还没有用户数据，直接重建；有标记但注册表缺少 Wine 默认项的旧环境（旧版宿主在服务就绪时就写标记），删掉 `.update-timestamp` 让 Wine 原地重做初始化，用户词库保留。
 - 原厂崩溃上报组件（parfait）在 Wine 下每次启动写入约 3 个 90 MB 的转储，宿主每次启动前清空并将目录设为只读。
-- 设置保存在 `%APPDATA%\DoubaoIme\conf\config.json`（双拼方案、模糊音、云候选、翻页键等），可作为日后设置界面的读写对象。1.0.0.23 的配置为 `schemaVersion` 16，默认翻页键为逗号句号、减号等号和方括号。
-- 退出时宿主先设置原厂的 `Local\DoubaoIme_ExitEvent`（`host/signal_exit.c`），再结束 Wine。
+- 设置保存在 `%APPDATA%\DoubaoIme\conf\config.json`，见下面的“设置”。
+- 退出时宿主先设置原厂的 `Local\DoubaoIme_ExitEvent`（`host/signal_exit.c`），再结束 Wine。0.9.2.7 收到它会退出；1.0.0.23 既不退出也不保存用户词库，所以宿主只等 1 秒，整个退出约 1.4 秒（此前等满 10 秒，插件 3 秒后就强行结束了）。
 - 1.0.0.23 增加了账号 SDK、WebView2 和超级互传运行时；在断网沙箱里它们只记录错误，不影响拼音。
+
+## 设置
+
+原厂设置程序通过一个实时接口修改服务的设置，本项目暂时只用配置文件：服务只在启动时读取 `config.json`，运行中改文件不生效，重启后生效；服务不会覆盖这些改动。
+
+Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存到 `~/.config/fcitx5/conf/doubao.conf`。插件把对应的引擎设置写到 `~/.config/doubao-ime-linux/engine-settings.json`，设置有变化时重启引擎；宿主每次启动服务前把它合并进 `config.json`。全新安装时 `config.json` 尚不存在，宿主只写入这几项，服务对其余项使用默认值，第一次启动就按设置工作。
+
+| 设置 | `config.json` 的 `keyboard` 项 | 实测 |
+| --- | --- | --- |
+| 输入方案 | `keyboardType_v3`：`pinyin` / `shuangpin` / `wubi`；双拼另设 `shuangpinScheme_v3`：`xiaohe` / `ziranma`；五笔另设 `wubiScheme`：`86` | 小鹤 nihc、自然码 nihk 得“你好”；五笔 wqiy 得“你”。旧的 `keyboardType` 不起作用 |
+| 模糊音 | `enableFuzzy`，`fuzzyFlags` 按位：z/zh 1、c/ch 2、s/sh 4、l/n 8、f/h 16、r/l 32、an/ang 64、en/eng 128、in/ing 256、ian/iang 512、uan/uang 1024、un/ong 2048、hui/fei 4096、huang/wang 8192、eng/ong 16384；默认 455，但默认不启用 | z/zh 打开后 zi 出现“只、之”；l/n 打开后 lan 出现“男” |
+| 智能模糊音 | `enableSmartFuzzy`，默认开 | |
+| 翻页键 | `turnPageKeys`：`comma_period`、`minus_equal`、`brackets`，默认三组都有 | 去掉 `comma_period` 后，组合中 `.` `,` 上屏首选并接“。”“，” |
+| 繁体 | `defaultTraditional` | guojia 得“國家” |
+
+插件自己处理翻页（见“翻页与选词”），所以同样按这几项决定哪些标点用来翻页。`enableEmoji`、`enableKaomoji` 写入 `config.json` 后没有效果，暂不提供。
 
 ## 桌面环境
 

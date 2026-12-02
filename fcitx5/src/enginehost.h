@@ -38,6 +38,8 @@ public:
     // Commits candidate `index` of the whole list, whatever page the engine shows.
     std::optional<Snapshot> select(int index);
     std::optional<Snapshot> reset();
+    // Stops the engine (letting it exit cleanly) and starts it again at once.
+    void restart();
 
 private:
     void start();

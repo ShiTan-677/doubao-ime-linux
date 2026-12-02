@@ -3,15 +3,20 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <fcitx-config/iniparser.h>
 #include <fcitx-utils/capabilityflags.h>
 #include <fcitx-utils/i18n.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/log.h>
+#include <fcitx-utils/standardpath.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
@@ -29,6 +34,8 @@ constexpr unsigned kVkBack = 0x08, kVkTab = 0x09, kVkReturn = 0x0D, kVkEscape = 
 
 // Candidates per page shown in Fcitx. The engine's own pages hold up to six.
 constexpr int kPageSize = 6;
+
+constexpr char kConfigFile[] = "conf/doubao.conf";
 
 // Keys the engine handles while a composition is open.
 unsigned compositionVk(fcitx::KeySym sym) {
@@ -162,6 +169,9 @@ std::string hostCommand() {
 } // namespace
 
 DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
+    // The settings reach the engine at its start, so write them before it starts.
+    fcitx::readAsIni(config_, kConfigFile);
+    writeEngineSettings();
     pendingTimer_ = instance_->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, 0, 0, [this](fcitx::EventSourceTime *, uint64_t) {
             runPending();
@@ -173,6 +183,55 @@ DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
             clear(ic);
         }
     });
+}
+
+void DoubaoEngine::setConfig(const fcitx::RawConfig &raw) {
+    config_.load(raw, true);
+    fcitx::safeSaveAsIni(config_, kConfigFile);
+    reloadConfig();
+}
+
+void DoubaoEngine::reloadConfig() {
+    fcitx::readAsIni(config_, kConfigFile);
+    if (writeEngineSettings()) {
+        // The engine reads its settings only when it starts.
+        if (auto *ic = owner_.get(); ic && composing_) {
+            clear(ic);
+        }
+        host_->restart();
+    }
+}
+
+// Writes the engine's share of the settings where doubao-engine-host merges
+// them into the engine's config.json. Returns whether they changed.
+bool DoubaoEngine::writeEngineSettings() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(fcitx::StandardPath::global().userDirectory(
+                             fcitx::StandardPath::Type::Config)) /
+                         "doubao-ime-linux";
+    const fs::path file = dir / "engine-settings.json";
+    const std::string json = engineSettingsJson(config_);
+    std::ifstream in(file);
+    if (in && std::string(std::istreambuf_iterator<char>(in), {}) == json) {
+        return false;
+    }
+    std::error_code error;
+    fs::create_directories(dir, error);
+    const fs::path temp = dir / "engine-settings.json.new";
+    {
+        std::ofstream out(temp, std::ios::trunc);
+        out << json;
+        if (!out.flush()) {
+            FCITX_WARN() << "doubao: cannot write " << temp;
+            return false;
+        }
+    }
+    fs::rename(temp, file, error);
+    if (error) {
+        FCITX_WARN() << "doubao: cannot write " << file << ": " << error.message();
+        return false;
+    }
+    return true;
 }
 
 void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &event) {
@@ -247,19 +306,31 @@ void DoubaoEngine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &ev
 // Keys that act on the shown candidates. Returns false for keys the engine
 // should get, which includes everything on an unpaged first page that the
 // engine handles the same way.
+// Page keys: PgUp/PgDn and the arrows, plus the punctuation pairs enabled in
+// the settings, which the engine then treats the same way.
+bool DoubaoEngine::isPageKey(fcitx::KeySym sym, int &direction) const {
+    switch (sym) {
+    case FcitxKey_Page_Down: case FcitxKey_Down: direction = 1; return true;
+    case FcitxKey_Page_Up: case FcitxKey_Up: direction = -1; return true;
+    case FcitxKey_period: direction = 1; return *config_.pageCommaPeriod;
+    case FcitxKey_equal: direction = 1; return *config_.pageMinusEqual;
+    case FcitxKey_minus: direction = -1; return *config_.pageMinusEqual;
+    case FcitxKey_bracketright: direction = 1; return *config_.pageBrackets;
+    case FcitxKey_bracketleft: direction = -1; return *config_.pageBrackets;
+    default: return false;
+    }
+}
+
 bool DoubaoEngine::handleCandidateKey(fcitx::InputContext *ic, fcitx::KeySym sym) {
     const int highlighted = page_ * kPageSize + cursor_;
+    if (int direction = 0; isPageKey(sym, direction)) {
+        turnPage(ic, direction);
+        return true;
+    }
     switch (sym) {
-    case FcitxKey_period: case FcitxKey_equal: case FcitxKey_bracketright:
-    case FcitxKey_Page_Down: case FcitxKey_Down:
-        turnPage(ic, 1);
-        return true;
-    case FcitxKey_minus: case FcitxKey_bracketleft: case FcitxKey_Page_Up: case FcitxKey_Up:
-        turnPage(ic, -1);
-        return true;
     case FcitxKey_comma:
-        if (!pagedList_) {
-            return false;
+        if (!pagedList_ || !*config_.pageCommaPeriod) {
+            break;
         }
         turnPage(ic, -1);
         return true;
@@ -295,6 +366,10 @@ bool DoubaoEngine::handleCandidateKey(fcitx::InputContext *ic, fcitx::KeySym sym
         // Past the last candidate the engine types the digit, but only on its
         // first page; elsewhere the digit would pick from that page.
         return page_ > 0;
+    }
+    if (highlighted != 0 && sym != FcitxKey_apostrophe && punctuationVk(sym)) {
+        // Punctuation commits the highlighted candidate, not the engine's first.
+        select(ic, highlighted);
     }
     return false;
 }

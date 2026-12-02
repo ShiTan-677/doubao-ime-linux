@@ -14,6 +14,7 @@
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/instance.h>
 
+#include "config.h"
 #include "enginehost.h"
 
 namespace doubao {
@@ -26,6 +27,10 @@ public:
     void reset(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) override;
     void deactivate(const fcitx::InputMethodEntry &entry,
                     fcitx::InputContextEvent &event) override;
+
+    const fcitx::Configuration *getConfig() const override { return &config_; }
+    void setConfig(const fcitx::RawConfig &raw) override;
+    void reloadConfig() override;
 
     // Used by the candidate list for mouse selection, paging and cursor moves.
     enum class Action { Select, Page, Cursor };
@@ -43,6 +48,8 @@ private:
     void showPanel(fcitx::InputContext *ic);
     void clear(fcitx::InputContext *ic);
     void commitOutside(fcitx::InputContext *ic, const std::string &text);
+    bool writeEngineSettings();
+    bool isPageKey(fcitx::KeySym sym, int &direction) const;
 
     struct Pending {
         fcitx::TrackableObjectReference<fcitx::InputContext> ic;
@@ -51,6 +58,7 @@ private:
     };
 
     fcitx::Instance *instance_;
+    DoubaoConfig config_;
     std::unique_ptr<EngineHost> host_;
     std::unique_ptr<fcitx::EventSourceTime> pendingTimer_;
     std::vector<Pending> pending_;

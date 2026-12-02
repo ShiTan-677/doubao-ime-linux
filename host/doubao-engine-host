@@ -17,6 +17,8 @@ PAYLOAD=${DOUBAO_PAYLOAD:-$ROOT/local-samples/windows/payload}
 HELPER=${DOUBAO_HELPER:-$HERE/engine-bridge.exe}
 VERSION=${DOUBAO_ENGINE_VERSION:-v1.0.0.23}
 STATE=${DOUBAO_ENGINE_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux/engine}
+# Written by the Fcitx5 plugin from the settings chosen in Fcitx5.
+SETTINGS=$(dirname "$CONFIG")/engine-settings.json
 
 for path in "$TOOLS" "$PAYLOAD/app/versions/$VERSION" "$HELPER" \
     "$HERE/service-launcher.exe" "$HERE/alias-shim.dll"; do
@@ -50,6 +52,33 @@ if [ ! -f /state/prefix/.doubao-initialized ] ||
     /tools/opt/wine-stable/bin/wine wineboot -u </dev/null >/dev/null 2>&1
     /tools/opt/wine-stable/bin/wineserver -k
     touch /state/prefix/.doubao-initialized
+fi
+# The engine reads config.json only at start; settings chosen in Fcitx5
+# replace the matching entries there.
+if [ -f /settings.json ]; then
+    python3 -I - /settings.json "/state/prefix/drive_c/users/$USER/AppData/Roaming/DoubaoIme/conf/config.json" <<'PY' || echo "doubao-engine-host: could not apply engine-settings.json" >&2
+import json, os, sys
+settings_path, config_path = sys.argv[1:3]
+with open(settings_path, encoding="utf-8") as f:
+    settings = json.load(f)
+try:
+    with open(config_path, encoding="utf-8") as f:
+        config = json.load(f)
+except FileNotFoundError:
+    config = {}
+changed = False
+for section, values in settings.items():
+    target = config.setdefault(section, {})
+    for key, value in values.items():
+        if target.get(key) != value:
+            target[key] = value
+            changed = True
+if changed:
+    os.makedirs(os.path.dirname(config_path), exist_ok=True)
+    with open(config_path + ".new", "w", encoding="utf-8") as f:
+        json.dump(config, f, ensure_ascii=False, indent=4)
+    os.replace(config_path + ".new", config_path)
+PY
 fi
 # The service opens its dictionaries through DOS device aliases, which Wine
 # resolves only via dosdevices/<name>; alias-shim.dll reports each alias here.
@@ -100,7 +129,7 @@ exec bwrap --unshare-all --die-with-parent --new-session --hostname doubao-ime \
     --ro-bind "$(realpath "$TOOLS")" /tools --ro-bind "$PAYLOAD" /samples \
     --ro-bind "$HELPER" /helper.exe --ro-bind "$HERE/signal_exit.exe" /signal_exit.exe \
     --ro-bind "$HERE/service-launcher.exe" /service-launcher.exe \
-    --ro-bind "$HERE/alias-shim.dll" /alias-shim.dll \
+    --ro-bind "$HERE/alias-shim.dll" /alias-shim.dll --ro-bind-try "$SETTINGS" /settings.json \
     --bind "$STATE" /state \
     --tmpfs /tmp --tmpfs /home --proc /proc --dev /dev \
     --unsetenv WAYLAND_DISPLAY --unsetenv DBUS_SESSION_BUS_ADDRESS \

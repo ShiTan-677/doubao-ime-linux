@@ -12,7 +12,7 @@ include("${FCITX_INSTALL_CMAKECONFIG_DIR}/Fcitx5Utils/Fcitx5CompilerSettings.cma
 set(DOUBAO_HOST_DIR "${CMAKE_INSTALL_FULL_LIBEXECDIR}/fcitx5-doubao")
 set(DOUBAO_MINGW_CC "x86_64-w64-mingw32-gcc" CACHE STRING "MinGW-w64 C compiler for the Wine-side helpers")
 
-add_library(doubao MODULE src/doubao.cpp src/enginehost.cpp)
+add_library(doubao MODULE src/doubao.cpp src/enginehost.cpp src/config.cpp)
 target_link_libraries(doubao PRIVATE Fcitx5::Core)
 target_compile_definitions(doubao PRIVATE FCITX5_DOUBAO_HOST="${DOUBAO_HOST_DIR}/doubao-engine-host")
 set_target_properties(doubao PROPERTIES PREFIX "" OUTPUT_NAME "fcitx5-doubao")
@@ -42,7 +42,7 @@ install(PROGRAMS ../host/doubao-engine-host ${DOUBAO_HELPERS} DESTINATION "${DOU
 set(CPACK_GENERATOR DEB)
 set(CPACK_PACKAGE_NAME fcitx5-doubao)
 set(CPACK_PACKAGE_CONTACT "fcitx5-doubao")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "fcitx5, bubblewrap")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "fcitx5, bubblewrap, python3")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 include(CPack)
