@@ -70,10 +70,12 @@ done <>/tmp/doubao-alias &
 /tools/opt/wine-stable/bin/wine /service-launcher.exe 'Z:\alias-shim.dll' ImeService.exe </dev/null >/dev/null 2>&1 &
 service_pid=$!
 stop() {
-    # Signal the service's own exit event so it flushes the user dictionary.
+    # Signal the service's own exit event. 1.0.0.23 neither exits on it nor
+    # saves the user dictionary (it saves every 50 selections), so wait only
+    # briefly; ending wineserver stops the service and saves Wine's registry.
     timeout 10 /tools/opt/wine-stable/bin/wine /signal_exit.exe >/dev/null 2>&1 ||
         timeout 10 /tools/opt/wine-stable/bin/wine taskkill /im ImeService.exe >/dev/null 2>&1 || true
-    for _ in $(seq 1 100); do kill -0 "$service_pid" 2>/dev/null || break; sleep 0.1; done
+    for _ in $(seq 1 10); do kill -0 "$service_pid" 2>/dev/null || break; sleep 0.1; done
     /tools/opt/wine-stable/bin/wineserver -k
     kill "$display_pid" 2>/dev/null || true
 }
