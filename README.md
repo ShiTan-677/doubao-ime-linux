@@ -71,7 +71,7 @@ cmake --build fcitx5/build
 
 ## 语音
 
-语音和 AI 整理使用 fcitx5-vinput（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景）。Ubuntu 22.04 需从源码构建，兼容补丁已提交上游 [fcitx5-vinput#804](https://github.com/fcitx5-vinput/fcitx5-vinput/pull/804)。
+语音和 AI 整理使用 fcitx5-vinput（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景）。兼容补丁已合入上游（[fcitx5-vinput#804](https://github.com/fcitx5-vinput/fcitx5-vinput/pull/804)），下一个正式版本（v2.4.2 之后）起包含；在那之前，Ubuntu 22.04 仍需从上游 main 源码构建。
 
 ## 历史
 
