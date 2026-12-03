@@ -23,7 +23,7 @@ jobs:
       # GitHub's runners are far from the default mirror in China.
       DOUBAO_WINE_MIRROR: https://dl.winehq.org/wine-builds/ubuntu
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Fcitx5, as a user would before running install.sh
         run: |

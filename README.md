@@ -1,5 +1,7 @@
 # 豆包输入法 Linux 适配
 
+[![install](https://github.com/ShiTan-677/doubao-ime-linux/actions/workflows/install.yml/badge.svg)](https://github.com/ShiTan-677/doubao-ime-linux/actions/workflows/install.yml)
+
 在 Linux 上使用豆包输入法：拼音由原厂引擎提供，语音和 AI 整理直连豆包输入法的云端服务。目标是尽量接近 Windows / macOS 原版的完整体验。
 
 > 非官方项目，与字节跳动无关。仓库不包含、也不分发任何原厂二进制或资源；原厂安装包由使用者自行从[官网](https://shurufa.doubao.com)取得。
@@ -15,7 +17,7 @@
 | 皮肤、账号、词库同步 | 未开始 | |
 | IBus | 暂缓 | 先做 Fcitx5，引擎接口与框架无关，之后补 IBus 前端 |
 
-已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上验证。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，尚未适配，见 [docs/engine.md](docs/engine.md#版本迁移)）。
+已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上日常使用；每次提交和每周都会在全新的 Ubuntu 22.04 和 24.04 上自动安装并测试打字（见上方徽章）。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，尚未适配，见 [docs/engine.md](docs/engine.md#版本迁移)）。
 
 ## 架构
 
@@ -36,7 +38,7 @@
 
 ## 安装
 
-适用于 Ubuntu 22.04 x86_64，需要已安装 Fcitx5：
+适用于 Ubuntu 22.04 和 24.04（x86_64），需要已安装 Fcitx5：
 
 ```bash
 git clone https://github.com/ShiTan-677/doubao-ime-linux.git
@@ -49,6 +51,7 @@ cd doubao-ime-linux
 1. 用 apt 安装构建依赖（需要 sudo）；
 2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.0.0.23 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
+   Ubuntu 24.04 起系统默认限制普通程序使用用户命名空间，脚本会安装一条 AppArmor 规则，只允许引擎宿主为沙箱使用它；
 4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。
 
 约占 2 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
