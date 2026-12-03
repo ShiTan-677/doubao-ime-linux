@@ -17,7 +17,7 @@
 | 皮肤、账号、词库同步 | 未开始 | |
 | IBus | 暂缓 | 先做 Fcitx5，引擎接口与框架无关，之后补 IBus 前端 |
 
-已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上日常使用；每次提交和每周都会在全新的 Ubuntu 22.04 和 24.04 上自动安装并测试打字（见上方徽章）。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，桥接已能运行，安装脚本尚未切换，见 [docs/engine.md](docs/engine.md#版本迁移)）。
+已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上日常使用；每次提交和每周都会在全新的 Ubuntu 22.04 和 24.04 上自动安装并测试打字（见上方徽章）。原厂引擎版本为 Windows 1.1.1.12，与官网当前版本相同（见 [docs/engine.md](docs/engine.md#版本迁移)）。
 
 ## 架构
 
@@ -31,7 +31,7 @@
 
 - 引擎在断网沙箱中运行，打字内容不会离开本机。Wine 环境保存在 `~/.local/share/doubao-ime-linux/engine`，用户词库随之持久保存。
 - 插件在 Fcitx5 加载时后台启动引擎，约 2.5 秒就绪，之后每个按键同步往返约 13–20 ms。引擎未就绪或异常时按键直接透传，并自动重启引擎。
-- 1.0.0.23 经 DOS 设备别名打开词库目录，Wine 无法解析这种别名；`alias-shim.dll` 把别名同步为 Wine 能识别的符号链接，详见 [docs/engine.md](docs/engine.md#wine-兼容词库目录的-dos-设备别名)。
+- 1.0.0.23 经 DOS 设备别名打开词库目录，Wine 无法解析这种别名；`alias-shim.dll` 把别名同步为 Wine 能识别的符号链接（1.1.1.12 不再使用别名，宿主仍保留这一处理以便运行旧版本），详见 [docs/engine.md](docs/engine.md#wine-兼容词库目录的-dos-设备别名)。
 - 带 Shift 的标点（！？：（）《》等）由插件转换，因为原厂引擎收不到 Shift 状态；其余按键行为均来自原厂引擎。
 
 细节和已查明的引擎行为见 [docs/engine.md](docs/engine.md)。
@@ -49,7 +49,7 @@ cd doubao-ime-linux
 脚本会：
 
 1. 用 apt 安装构建依赖（需要 sudo）；
-2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.0.0.23 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
+2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.1.1.12 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
    Ubuntu 24.04 起系统默认限制普通程序使用用户命名空间，脚本会安装一条 AppArmor 规则，只允许引擎宿主为沙箱使用它；
 4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。

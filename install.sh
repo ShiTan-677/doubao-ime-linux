@@ -19,12 +19,12 @@ APPARMOR_PROFILE=/etc/apparmor.d/fcitx5-doubao-engine-host
 
 # Official installer on the CDN that the site's download API
 # (https://shurufa.doubao.com/api/v1/app/download_url?platform=windows) points to.
-ENGINE_VERSION=v1.0.0.23
-INSTALLER_URL=https://lf-wave.doubaocdn.com/obj/doubao-ime/app/windows/DoubaoIME_Installer_1.0.0.23_release.exe
-INSTALLER_SHA256=16cc266ca5818af98c3c8320478aa9e188ff93e36b5beefbbfa88405586c7e72
+ENGINE_VERSION=v1.1.1.12
+INSTALLER_URL=https://lf-wave.doubaocdn.com/obj/doubao-ime/app/windows/DoubaoIME_Installer_1.1.1.12_release.exe
+INSTALLER_SHA256=296e5c334395cf230655d8835542dc7b8c4a1e6eb2a22d22213b5282b1c7b0db
 # SHA-256 of `sha256sum` over every file of app/versions/$ENGINE_VERSION, by
 # sorted relative path (see engine_files_sha256).
-ENGINE_FILES_SHA256=3b61f144ab37ace5f75fdfa0fd79d9a3b3cd576355a8dd5cc14922180e40cb63
+ENGINE_FILES_SHA256=4b913d476f2c1d16de56f1dcb9821cc693c1a86a96f8ee0f10040b08b3b4c8d9
 WINE_DEBS=(
     "pool/main/w/wine/wine-stable_11.0.0.0~jammy-1_amd64.deb 2866ffa79a28cbe64128f18a9172f8ba6dd7c2ff0c9491a92a8e6816faff8f1f"
     "pool/main/w/wine/wine-stable-amd64_11.0.0.0~jammy-1_amd64.deb 39d85b8f51728e44b5186a43126498149a885d49008ec31ac41f4548be8773bf"

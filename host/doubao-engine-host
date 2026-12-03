@@ -15,7 +15,7 @@ ROOT=${DOUBAO_IME_ROOT:-$HOME/projects/software/doubao-ime-linux}
 TOOLS=${DOUBAO_WINE_TOOLS:-$ROOT/.tools/reverse/wine}
 PAYLOAD=${DOUBAO_PAYLOAD:-$ROOT/local-samples/windows/payload}
 HELPER=${DOUBAO_HELPER:-$HERE/engine-bridge.exe}
-VERSION=${DOUBAO_ENGINE_VERSION:-v1.0.0.23}
+VERSION=${DOUBAO_ENGINE_VERSION:-v1.1.1.12}
 STATE=${DOUBAO_ENGINE_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux/engine}
 # Written by the Fcitx5 plugin from the settings chosen in Fcitx5.
 SETTINGS=$(dirname "$CONFIG")/engine-settings.json
