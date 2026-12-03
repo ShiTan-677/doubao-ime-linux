@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Install from scratch on fresh Ubuntu machines and type through the result.
+# The weekly run also catches pinned downloads that stop working.
+name: install
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # GitHub's runners are far from the default mirror in China.
+      DOUBAO_WINE_MIRROR: https://dl.winehq.org/wine-builds/ubuntu
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Fcitx5, as a user would before running install.sh
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fcitx5 dbus python3-gi gir1.2-glib-2.0
+
+      - name: Run install.sh
+        run: ./install.sh --yes --no-activate
+
+      - name: Type through the engine host
+        run: python3 tests/engine_smoke.py
+
+      - name: Type through Fcitx5
+        run: |
+          mkdir -p ~/.config/fcitx5
+          printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=us' 'DefaultIM=doubao' '' \
+            '[Groups/0/Items/0]' 'Name=keyboard-us' 'Layout=' '' \
+            '[Groups/0/Items/1]' 'Name=doubao' 'Layout=' '' \
+            '[GroupOrder]' '0=Default' > ~/.config/fcitx5/profile
+          dbus-run-session -- python3 tests/fcitx_smoke.py
