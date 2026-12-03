@@ -21,6 +21,9 @@ CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/doubao-ime-linux
 ENGINE_VERSION=v1.0.0.23
 INSTALLER_URL=https://lf-wave.doubaocdn.com/obj/doubao-ime/app/windows/DoubaoIME_Installer_1.0.0.23_release.exe
 INSTALLER_SHA256=16cc266ca5818af98c3c8320478aa9e188ff93e36b5beefbbfa88405586c7e72
+# SHA-256 of `sha256sum` over every file of app/versions/$ENGINE_VERSION, by
+# sorted relative path (see engine_files_sha256).
+ENGINE_FILES_SHA256=3b61f144ab37ace5f75fdfa0fd79d9a3b3cd576355a8dd5cc14922180e40cb63
 WINE_DEBS=(
     "pool/main/w/wine/wine-stable_11.0.0.0~jammy-1_amd64.deb 2866ffa79a28cbe64128f18a9172f8ba6dd7c2ff0c9491a92a8e6816faff8f1f"
     "pool/main/w/wine/wine-stable-amd64_11.0.0.0~jammy-1_amd64.deb 39d85b8f51728e44b5186a43126498149a885d49008ec31ac41f4548be8773bf"
@@ -165,14 +168,31 @@ build_innoextract() {
     rm -rf "$RUNTIME/build"
 }
 
+engine_files_sha256() {
+    (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
 unpack_engine() {
     step "Unpacking the original Doubao IME $ENGINE_VERSION"
     local installer=$RUNTIME/downloads/$(basename "$INSTALLER_URL")
+    local engine=app/versions/$ENGINE_VERSION
+    local log=$RUNTIME/innoextract.log
     fetch "$installer" "$INSTALLER_SHA256" "$INSTALLER_URL"
     rm -rf "$RUNTIME/payload.new"
-    "$RUNTIME/bin/innoextract" -q -d "$RUNTIME/payload.new" "$installer"
-    [ -f "$RUNTIME/payload.new/app/versions/$ENGINE_VERSION/ImeService.exe" ] || die "the installer did not contain ImeService.exe"
+    # Only the engine's directory is needed. innoextract cannot check files of
+    # this installer format itself and warns once per file, so those warnings
+    # are dropped and the files are checked against a pinned checksum instead.
+    if ! "$RUNTIME/bin/innoextract" -q -I "$engine" -d "$RUNTIME/payload.new" "$installer" >"$log" 2>&1; then
+        cat "$log" >&2
+        die "could not unpack the installer"
+    fi
+    grep -v -e 'to calculate output checksum for multi-part file' -e '^ - "' \
+        -e '^Done with [0-9]* warnings' "$log" >&2 || true
+    [ "$(engine_files_sha256 "$RUNTIME/payload.new/$engine")" = "$ENGINE_FILES_SHA256" ] ||
+        die "the unpacked engine files do not match the expected checksum"
+    echo "unpacked $(find "$RUNTIME/payload.new/$engine" -type f | wc -l) engine files, checksum verified"
     rm -rf "$RUNTIME/payload" && mv "$RUNTIME/payload.new" "$RUNTIME/payload"
+    rm -f "$log"
     # Installers of earlier pinned versions are no longer needed.
     find "$RUNTIME/downloads" -maxdepth 1 -name 'DoubaoIME_Installer_*' ! -name "$(basename "$installer")" -delete
 }

@@ -47,7 +47,7 @@ cd doubao-ime-linux
 脚本会：
 
 1. 用 apt 安装构建依赖（需要 sudo）；
-2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.0.0.23 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行；Wine 不安装到系统）；
+2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.0.0.23 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
 4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。
 
