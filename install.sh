@@ -15,6 +15,7 @@ REPO=$(dirname "$(realpath "$0")")
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux
 RUNTIME=$DATA/runtime
 CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/doubao-ime-linux
+APPARMOR_PROFILE=/etc/apparmor.d/fcitx5-doubao-engine-host
 
 # Official installer on the CDN that the site's download API
 # (https://shurufa.doubao.com/api/v1/app/download_url?platform=windows) points to.
@@ -94,6 +95,10 @@ uninstall() {
     if dpkg -s fcitx5-doubao >/dev/null 2>&1; then
         sudo apt-get remove -y fcitx5-doubao
     fi
+    if [ -f "$APPARMOR_PROFILE" ]; then
+        sudo apparmor_parser -R "$APPARMOR_PROFILE" 2>/dev/null || true
+        sudo rm -f "$APPARMOR_PROFILE"
+    fi
     rm -rf "$RUNTIME" "$CONFIG_DIR/engine.env"
     if [ "$MODE" = purge ]; then
         rm -rf "$DATA"
@@ -107,8 +112,8 @@ check_system() {
     [ "$(uname -m)" = x86_64 ] || die "only x86_64 is supported"
     # shellcheck source=/dev/null
     . /etc/os-release
-    if [ "${ID:-}" != ubuntu ] || [ "${VERSION_ID:-}" != 22.04 ]; then
-        echo "warning: tested only on Ubuntu 22.04; this is ${PRETTY_NAME:-unknown}." >&2
+    if [ "${ID:-}" != ubuntu ] || { [ "${VERSION_ID:-}" != 22.04 ] && [ "${VERSION_ID:-}" != 24.04 ]; }; then
+        echo "warning: tested only on Ubuntu 22.04 and 24.04; this is ${PRETTY_NAME:-unknown}." >&2
     fi
     command -v fcitx5 >/dev/null || die "Fcitx5 is not installed (sudo apt install fcitx5 fcitx5-chinese-addons)"
     [ -f "$REPO/fcitx5/CMakeLists.txt" ] || die "run this script from a checkout of the repository"
@@ -209,6 +214,28 @@ build_plugin() {
     rm -rf "$RUNTIME/build"
 }
 
+# Ubuntu 24.04 and later let unprivileged programs create user namespaces,
+# which bubblewrap needs for the engine's sandbox, only under an AppArmor
+# profile that allows it. Allow exactly the engine host, otherwise unconfined.
+# Older AppArmor (Ubuntu 22.04) neither restricts this nor parses the profile.
+allow_sandbox() {
+    [ -f /etc/apparmor.d/abi/4.0 ] && command -v apparmor_parser >/dev/null || return 0
+    step "Allowing the engine sandbox under AppArmor"
+    sudo tee "$APPARMOR_PROFILE" >/dev/null <<'EOF'
+# Written by doubao-ime-linux install.sh: lets the engine host create the user
+# namespaces its bubblewrap sandbox needs, and changes nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile fcitx5-doubao-engine-host /usr/libexec/fcitx5-doubao/doubao-engine-host flags=(unconfined) {
+  userns,
+
+  include if exists <local/fcitx5-doubao-engine-host>
+}
+EOF
+    sudo apparmor_parser -r "$APPARMOR_PROFILE"
+}
+
 write_config() {
     step "Writing $CONFIG_DIR/engine.env"
     mkdir -p "$CONFIG_DIR"
@@ -270,6 +297,7 @@ install_wine
 build_innoextract
 unpack_engine
 build_plugin
+allow_sandbox
 write_config
 activate
 check_framework
