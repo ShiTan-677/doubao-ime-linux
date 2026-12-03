@@ -67,6 +67,7 @@ def main():
     letters = [ord(c) for c in "NIHAO"]
     reply = type_keys(letters)
     check("nihao shows candidates", reply["candidates_text"].split("\n")[0], "你好")
+    check("nihao shows the composition", reply["preedit"].replace("'", ""), "nihao")
     check("space commits", type_keys([0x20])["commit"], "你好")
     type_keys(letters)
     check("enter commits the letters", type_keys([0x0D])["commit"], "nihao")

@@ -9,13 +9,15 @@
 | 请求 | 作用 |
 | --- | --- |
 | `<id> FOCUS` | 清空组合并进入焦点（`RpcPipe_FocusIn`） |
-| `<id> KEY <vk> 0` | 发送一个 Windows 虚拟键（`RpcPipe_KeyDown`），返回快照 |
+| `<id> KEY <vk> 0` | 发送一个 Windows 虚拟键（`RpcPipe_KeyEvent`），返回快照 |
 | `<id> SELECT <i>` | 上屏完整候选列表中的第 i 个（从 0 起），返回快照，见“翻页与选词” |
 | `<id> RESET` | 发送 Esc，丢弃当前组合 |
 | `<id> READ` | 只读取快照 |
 | `<id> QUIT` | 离开焦点并退出，无回复 |
 
 快照为单行 JSON：`key_result`、`preedit`、`candidates_text`（换行分隔的完整候选列表）、`selected`（全局高亮下标）、`commit`（读取一次即被消费）。桥接源码为 `host/engine-bridge.c`，原厂命名管道为 `\\.\pipe\ObricIme\oime-server`，接口签名为本项目实测得出。1.0.0.23 的 `rpc.dll` 与 0.9.2.7 相比只多一个 C++ 导出，桥接用到的接口和管道名都没有变化。
+
+按键经 `RpcPipe_KeyEvent` 发送，它的回复里带有发完这个键之后的组合文本、光标和上屏文本；`rpc.dll` 没有这个导出时退回 `RpcPipe_KeyDown`。上屏文本由回复取走后，`RpcPipe_GetCommitTextUtf8` 就是空的（两个版本相同），所以快照里的 `commit` 来自按键回复。组合文本在 1.0.0.23 上仍可由 `RpcPipe_GetCompTextUtf8` 读到，1.1.1.12 只在按键回复里给出（见“版本迁移”）；桥接优先用读取接口，为空时用最近一次按键回复。
 
 `key_result`：0 未处理（应透传）、1 已处理/组合中、2 取消、3 上屏。
 
@@ -43,7 +45,7 @@ Wine 11 的 `DefineDosDeviceW` 只在对象管理器里建立符号链接，而�
 - 组合中 `.` `]` `=` PgDn 向后翻页，`[` `-` PgUp 以及非首页上的 `,` 向前翻页；上下键按页移动、左右键逐个移动高亮。
 - 单引号手动分隔音节。
 - 候选中含 emoji、颜文字和 ⑩ 等符号，两版相同。
-- **Shift 状态不生效**：`RpcPipe_KeyDown` 不读取修饰键，Shift+字母得到小写拼音。Shift+1 在 0.9.2.7 上屏“1”，在 1.0.0.23 被透传。插件自行处理带 Shift 的标点和大写字母，也不会在无组合时把数字键交给引擎，所以这一差异不影响使用。
+- **Shift 状态不生效**：`RpcPipe_KeyEvent` 和 `RpcPipe_KeyDown` 都不读取修饰键，Shift+字母得到小写拼音。Shift+1 在 0.9.2.7 上屏“1”，在 1.0.0.23 被透传。插件自行处理带 Shift 的标点和大写字母，也不会在无组合时把数字键交给引擎，所以这一差异不影响使用。
 
 ## 翻页与选词
 
@@ -108,5 +110,6 @@ Fcitx5 的左 Shift 默认是“临时切换到英文”，右 Shift 被 vinput 
 ## 版本迁移
 
 - 官网下载接口（`https://shurufa.doubao.com/api/v1/app/download_url?platform=windows`）在 2026-12-01 返回的已是 1.1.1.12（2026-11-23 发布）。1.0.0.23 的安装包仍在同一 CDN 路径上，`install.sh` 固定使用它，SHA-256 为重新下载后计算所得，MD5 与 CDN 的 ETag 一致。
-- 1.1.1.12 不再需要上述别名处理，桥接能就绪，候选、选词和上屏都正常，但 `RpcPipe_GetCompTextUtf8` 始终返回空串，插件因此显示不出拼音组合。1.1.1.12 的 `rpc.dll` 新增了 V2 / 流式上屏和 Epoch 焦点等一组接口，组合文本可能改由这些接口提供，需要另行分析。
+- 1.1.1.12 不再需要上述别名处理。它的 `RpcPipe_GetCompTextUtf8` 始终返回空串，组合文本只出现在 `RpcPipe_KeyEvent` 的回复里（原厂 Windows 前端同样用这个接口）。早先桥接用 `RpcPipe_KeyDown`，候选、选词和上屏正常，却显示不出拼音组合。改用 `RpcPipe_KeyEvent` 后，同一组 24 个用例、147 个键（空格、数字选词、翻页、超出当前页的数字、退格、Esc、回车、`SELECT`、标点）在 1.0.0.23 和 1.1.1.12 上逐键结果完全相同，每键中位数都约为 11 ms。1.1.1.12 的 `rpc.dll` 还新增了 V2 / 流式上屏和 Epoch 焦点等接口，桥接没有使用。
+- `install.sh` 仍固定 1.0.0.23；在全新系统上测过 1.1.1.12 的安装后再切换。
 - 1.1.1.12 的 `rpc.dll` 会留下一个后台线程，桥接因此退出时不再卸载 `rpc.dll`，否则进程会在已卸载的代码里崩溃。

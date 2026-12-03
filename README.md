@@ -17,7 +17,7 @@
 | 皮肤、账号、词库同步 | 未开始 | |
 | IBus | 暂缓 | 先做 Fcitx5，引擎接口与框架无关，之后补 IBus 前端 |
 
-已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上日常使用；每次提交和每周都会在全新的 Ubuntu 22.04 和 24.04 上自动安装并测试打字（见上方徽章）。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，尚未适配，见 [docs/engine.md](docs/engine.md#版本迁移)）。
+已在 Ubuntu 22.04（GNOME Wayland，Fcitx5 5.0.14）上日常使用；每次提交和每周都会在全新的 Ubuntu 22.04 和 24.04 上自动安装并测试打字（见上方徽章）。原厂引擎版本为 Windows 1.0.0.23（官网当前为 1.1.1.12，桥接已能运行，安装脚本尚未切换，见 [docs/engine.md](docs/engine.md#版本迁移)）。
 
 ## 架构
 

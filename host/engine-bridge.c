@@ -18,6 +18,8 @@ typedef int (__cdecl *ReadCandidates)(const char *, char *, int, int *, unsigned
 typedef void (__cdecl *FocusIn)(const char *, const char *);
 typedef void (__cdecl *FocusOut)(const char *);
 typedef unsigned long long (__cdecl *KeyDown)(const char *, unsigned int, unsigned long long, const char *);
+typedef int (__cdecl *KeyEvent)(const char *, unsigned int, unsigned long long, const char *, int, int, int, int,
+                                char, char *, int, int *, char *, int, int *, unsigned int *);
 static int query(HMODULE module);
 static const char *pipe_address = "\\\\.\\pipe\\ObricIme\\oime-server";
 
@@ -39,9 +41,42 @@ static void json_string(const char *text) {
     putchar('"');
 }
 
+/* Keys go through RpcPipe_KeyEvent, whose reply carries the composition and
+ * any committed text. The reply takes the committed text, so
+ * RpcPipe_GetCommitTextUtf8 has nothing left; from 1.1.1.12 on
+ * RpcPipe_GetCompTextUtf8 also stays empty and the reply is the only place to
+ * read the composition. RpcPipe_KeyDown is the fallback when the export is missing.
+ */
+static KeyEvent key_event;
+static char key_preedit[4096], key_commit[4096];
+static int key_cursor;
+
+static unsigned long long send_key(KeyDown key, unsigned int vk, unsigned long long flags) {
+    if (!key_event) return key(pipe_address, vk, flags, "");
+    char committed[4096] = {0};
+    int committed_len = 0, preedit_len = 0;
+    unsigned int cursor = 0;
+    int result = key_event(pipe_address, vk, flags, "", 0, 0, 0, 0, 0, committed, sizeof(committed),
+                           &committed_len, key_preedit, sizeof(key_preedit), &preedit_len, &cursor);
+    key_cursor = (int)cursor;
+    /* Several keys can pass before the next snapshot (SELECT); keep all text. */
+    size_t used = strlen(key_commit);
+    if (used + strlen(committed) < sizeof(key_commit)) strcpy(key_commit + used, committed);
+    return result < 0 ? 0 : (unsigned long long)result;
+}
+
 static unsigned long long press(KeyDown key, unsigned int vk) {
     unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
-    return key(pipe_address, vk, flags, "");
+    return send_key(key, vk, flags);
+}
+
+/* The composition from the getter, or from the last key when the getter is empty. */
+static int read_composition(ReadComposition composition, char *text, int size, int *cursor) {
+    int status = composition(pipe_address, text, size, cursor);
+    if (status != 0 || !key_preedit[0]) return status;
+    snprintf(text, size, "%s", key_preedit);
+    *cursor = key_cursor;
+    return (int)strlen(text);
 }
 
 static int read_selected(ReadCandidates candidates) {
@@ -71,11 +106,11 @@ static int typed_after(const char *before, const char *after, char typed) {
 static int try_digit(KeyDown key, ReadComposition composition, int digit, unsigned long long *result) {
     char before[4096] = {0}, after[4096] = {0};
     int cursor = 0;
-    if (digit < 1 || digit > 9 || composition(pipe_address, before, sizeof(before) - 1, &cursor) < 0) return 0;
+    if (digit < 1 || digit > 9 || read_composition(composition, before, sizeof(before) - 1, &cursor) < 0) return 0;
     *result = press(key, '0' + digit);
     /* The composition can lag behind the key; a digit always changes it. */
     for (int wait = 0; wait < 50; ++wait) {
-        if (composition(pipe_address, after, sizeof(after) - 1, &cursor) < 0) return 1;
+        if (read_composition(composition, after, sizeof(after) - 1, &cursor) < 0) return 1;
         if (strcmp(after, before) != 0) break;
         Sleep(2);
     }
@@ -147,9 +182,14 @@ static int json_snapshot(HMODULE module, unsigned long long id, unsigned long lo
     char preedit[4096] = {0}, choices[4096] = {0}, committed[4096] = {0};
     int cursor = 0, selected = 0;
     unsigned int flag1 = 0, flag2 = 0;
-    int comp_status = composition(pipe_address, preedit, sizeof(preedit), &cursor);
+    int comp_status = read_composition(composition, preedit, sizeof(preedit), &cursor);
     int candidates_status = candidates(pipe_address, choices, sizeof(choices), &selected, &flag1, &flag2);
     int commit_status = commit(pipe_address, committed, sizeof(committed));
+    if (commit_status == 0 && key_commit[0]) {
+        snprintf(committed, sizeof(committed), "%s", key_commit);
+        commit_status = (int)strlen(committed);
+    }
+    key_commit[0] = '\0';
     preedit[sizeof(preedit) - 1] = choices[sizeof(choices) - 1] = committed[sizeof(committed) - 1] = '\0';
     int failed = comp_status < 0 || candidates_status < 0 || commit_status < 0
         || comp_status >= (int)sizeof(preedit) - 1 || candidates_status >= (int)sizeof(choices) - 1
@@ -184,6 +224,8 @@ static int session(HMODULE module) {
     memcpy(&composition, &raw_composition, sizeof(composition));
     memcpy(&candidates, &raw_candidates, sizeof(candidates));
     if (!focus || !unfocus || !key || !composition || !candidates) return 3;
+    FARPROC raw_key_event = GetProcAddress(module, "RpcPipe_KeyEvent");
+    memcpy(&key_event, &raw_key_event, sizeof(key_event));
     char line[128], operation[24];
     unsigned long long id, result;
     unsigned int vk, modifiers;
@@ -194,14 +236,14 @@ static int session(HMODULE module) {
         if (fields < 2) return 5;
         result = 0;
         if (strcmp(operation, "FOCUS") == 0 && fields == 2) {
-            key(pipe_address, VK_ESCAPE, 1, "");
+            send_key(key, VK_ESCAPE, 1);
             unfocus(pipe_address);
             focus(pipe_address, "doubao-linux-bridge");
         } else if (strcmp(operation, "BLUR") == 0 && fields == 2) {
-            result = key(pipe_address, VK_ESCAPE, 1, "");
+            result = send_key(key, VK_ESCAPE, 1);
             unfocus(pipe_address);
         } else if (strcmp(operation, "RESET") == 0 && fields == 2) {
-            result = key(pipe_address, VK_ESCAPE, 1, "");
+            result = send_key(key, VK_ESCAPE, 1);
         } else if (strcmp(operation, "READ") == 0 && fields == 2) {
             /* Read getters exactly once; commit is consumed by the original DLL. */
         } else if (strcmp(operation, "KEY") == 0 && fields == 4 && vk > 0 && vk < 256 && modifiers < 8) {
@@ -211,7 +253,7 @@ static int session(HMODULE module) {
             if (modifiers & 4) states[VK_MENU] = 0x80;
             SetKeyboardState(states);
             unsigned long long flags = 1ULL | ((unsigned long long)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
-            result = key(pipe_address, vk, flags, "");
+            result = send_key(key, vk, flags);
         } else if (strcmp(operation, "SELECT") == 0 && fields == 3 && vk < 1024) {
             result = select_candidate(key, composition, candidates, (int)vk);
         } else if (strcmp(operation, "QUIT") == 0 && fields == 2) {
