@@ -124,8 +124,8 @@ This will:
   - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)
   - write $CONFIG_DIR/engine.env
 EOF
-    read -r -p "Continue? [y/N] " answer
-    [[ "$answer" =~ ^[Yy] ]] || exit 1
+    read -r -p "Continue? [Y/n] " answer
+    [[ -z "$answer" || "$answer" =~ ^[Yy] ]] || exit 1
 }
 
 install_packages() {
