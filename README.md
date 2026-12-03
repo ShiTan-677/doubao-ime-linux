@@ -59,7 +59,7 @@ cd doubao-ime-linux
 之后按 Ctrl+空格切到“豆包拼音”。输入方案、模糊音、翻页键等在 Fcitx5 配置（`fcitx5-configtool`）里选中“豆包拼音”后设置。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
 
 更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
-卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除。
+卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删）。
 
 ## 开发
 

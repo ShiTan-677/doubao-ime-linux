@@ -91,6 +91,13 @@ fetch() {
 }
 
 uninstall() {
+    # Learned words cannot be recovered, so --purge asks first and defaults to no.
+    if [ "$MODE" = purge ] && [ "$ASSUME_YES" != 1 ] && [ -d "$DATA/engine" ]; then
+        echo "--purge also deletes $DATA/engine, including the words the engine has learned."
+        echo "This cannot be undone. Use --uninstall instead to keep them."
+        read -r -p "Delete the learned words? [y/N] " answer
+        [[ "$answer" =~ ^[Yy] ]] || { echo "Nothing was removed."; exit 1; }
+    fi
     step "Removing fcitx5-doubao"
     if dpkg -s fcitx5-doubao >/dev/null 2>&1; then
         sudo apt-get remove -y fcitx5-doubao
