@@ -115,6 +115,30 @@ def run():
     check("enter commits the letters", "nihao\n", "nihao")
     check("a digit commits the shown candidate", "nihao4", lambda shown: shown[3])
     check("a digit after paging commits from that page", "nihao.1", lambda shown: shown[0])
+
+    # A setting saved in Fcitx5 reaches the running engine without a restart.
+    def emoji_shown(on):
+        call("/controller", "org.fcitx.Fcitx.Controller1", "SetConfig",
+             GLib.Variant("(sv)", ("fcitx://config/inputmethod/doubao",
+                                   GLib.Variant("a{sv}", {"Emoji": GLib.Variant("s", str(on))}))))
+        pump(0.5)
+        events.clear()
+        for ch in "haha":
+            press(ch)
+            pump(0.03)
+        pump(0.3)
+        shown = [value for kind, value in events if kind == "candidates"]
+        press("\x1b")
+        pump(0.2)
+        return bool(shown) and "😃" in shown[-1]
+
+    for on in (False, True):
+        started = time.monotonic()
+        got = emoji_shown(on)
+        ok = got == on and time.monotonic() - started < 3
+        failures += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} emoji {'on' if on else 'off'} in the settings applies at once: "
+              f"emoji shown {got}, {time.monotonic() - started:.1f} s")
     call(path, IC, "DestroyIC")
     return 1 if failures else 0
 

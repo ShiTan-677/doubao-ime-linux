@@ -11,8 +11,9 @@
 namespace doubao {
 
 // Settings shown in Fcitx5's configuration tool. They are handed to the
-// original engine through its own config.json (see engineSettingsJson), and
-// the defaults are the engine's defaults.
+// original engine through its settings pipe while it runs and through its
+// config.json when it starts (see engineSettingsJson), and the defaults are
+// the engine's defaults.
 
 enum class InputScheme { Pinyin, Xiaohe, Ziranma, Wubi86 };
 FCITX_CONFIG_ENUM_NAME(InputScheme, "全拼", "小鹤双拼", "自然码双拼", "五笔86");
@@ -44,9 +45,12 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> pageCommaPeriod{this, "PageCommaPeriod", "用逗号、句号翻页", true};
     fcitx::Option<bool> pageMinusEqual{this, "PageMinusEqual", "用减号、等号翻页", true};
     fcitx::Option<bool> pageBrackets{this, "PageBrackets", "用方括号翻页", true};
+    fcitx::Option<bool> emoji{this, "Emoji", "Emoji 推荐", true};
+    fcitx::Option<bool> kaomoji{this, "Kaomoji", "颜文字推荐", true};
     fcitx::Option<bool> traditional{this, "Traditional", "输出繁体字", false};);
 
-// The engine's config.json "keyboard" entries for these settings, as JSON.
+// The engine's config.json "keyboard" entries for these settings, as one line
+// of JSON. The same object is the patch sent to the running engine.
 std::string engineSettingsJson(const DoubaoConfig &config);
 
 } // namespace doubao

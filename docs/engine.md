@@ -13,6 +13,7 @@
 | `<id> SELECT <i>` | 上屏完整候选列表中的第 i 个（从 0 起），返回快照，见“翻页与选词” |
 | `<id> RESET` | 发送 Esc，丢弃当前组合 |
 | `<id> READ` | 只读取快照 |
+| `<id> SETTINGS <补丁 JSON>` | 经原厂设置管道修改运行中服务的设置，回复 `ok` 和 `settings_status`（0 为成功），见“设置” |
 | `<id> QUIT` | 离开焦点并退出，无回复 |
 
 快照为单行 JSON：`key_result`、`preedit`、`candidates_text`（换行分隔的完整候选列表）、`selected`（全局高亮下标）、`commit`（读取一次即被消费）。桥接源码为 `host/engine-bridge.c`，原厂命名管道为 `\\.\pipe\ObricIme\oime-server`，接口签名为本项目实测得出。1.0.0.23 的 `rpc.dll` 与 0.9.2.7 相比只多一个 C++ 导出，桥接用到的接口和管道名都没有变化。
@@ -83,9 +84,13 @@ Fcitx 的候选框是一行列表，没有网格，也就没有“占几格”�
 
 ## 设置
 
-原厂设置程序通过一个实时接口修改服务的设置，本项目暂时只用配置文件：服务只在启动时读取 `config.json`，运行中改文件不生效，重启后生效；服务不会覆盖这些改动。
+原厂设置程序经命名管道 `\\.\pipe\DoubaoIme\settings-rpc` 修改运行中服务的设置（0.9.2.7、1.0.0.23 的服务里也有这个管道名，未在这两版上实测）。每个请求单独连接，来回各一条消息：4 字节小端长度，接着是 UTF-8 JSON。修改设置的请求是 `{"version":1,"requestId":"…","method":"settings.update","payload":{"patch":{"keyboard":{…}}}}`，补丁只需包含要改的项；回复 `{"ok":true,"payload":{"snapshot":{…}}}` 带回全部设置，失败时 `ok` 为 false，`error` 里有 `code` 和 `message`。服务随即按新设置工作，并自己把改动写入 `config.json`。读取全部设置用 `settings.get`。每次修改约 4 ms。
 
-Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存到 `~/.config/fcitx5/conf/doubao.conf`。插件把对应的引擎设置写到 `~/.config/doubao-ime-linux/engine-settings.json`，设置有变化时重启引擎；宿主每次启动服务前把它合并进 `config.json`。全新安装时 `config.json` 尚不存在，宿主只写入这几项，服务对其余项使用默认值，第一次启动就按设置工作。
+原厂设置程序修改 Emoji、颜文字推荐时同时写入 `hasUserModifiedEmojiRecommendation`、`hasUserModifiedKaomojiRecommendation` 为 true，修改模糊音时同时写入 `fuzzyFlagsMark: true`，表示这是用户的选择；插件照做。
+
+Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存到 `~/.config/fcitx5/conf/doubao.conf`。保存后插件经桥接（宿主协议的 `<id> SETTINGS <补丁 JSON>`）把这些项发给运行中的服务，不重启引擎；同时写到 `~/.config/doubao-ime-linux/engine-settings.json`，宿主每次启动服务前把它合并进 `config.json`，所以引擎重启或尚未就绪时设置也不会丢。全新安装时 `config.json` 尚不存在，宿主只写入这几项，服务对其余项使用默认值，第一次启动就按设置工作。
+
+繁体是例外：`defaultTraditional` 经管道写入后，服务照常保存到 `config.json`，但正在运行的服务仍输出简体，`FocusOut` / `FocusIn`、`DeActivate` 之后也不变，重启后才输出繁体。所以只有繁体改变时插件才重启引擎（约 2 秒）。服务拒绝补丁或管道不通时，插件同样退回到重启引擎。
 
 | 设置 | `config.json` 的 `keyboard` 项 | 实测 |
 | --- | --- | --- |
@@ -93,9 +98,11 @@ Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存
 | 模糊音 | `enableFuzzy`，`fuzzyFlags` 按位：z/zh 1、c/ch 2、s/sh 4、l/n 8、f/h 16、r/l 32、an/ang 64、en/eng 128、in/ing 256、ian/iang 512、uan/uang 1024、un/ong 2048、hui/fei 4096、huang/wang 8192、eng/ong 16384；默认 455，但默认不启用 | z/zh 打开后 zi 出现“只、之”；l/n 打开后 lan 出现“男” |
 | 智能模糊音 | `enableSmartFuzzy`，默认开 | |
 | 翻页键 | `turnPageKeys`：`comma_period`、`minus_equal`、`brackets`，默认三组都有 | 去掉 `comma_period` 后，组合中 `.` `,` 上屏首选并接“。”“，” |
-| 繁体 | `defaultTraditional` | guojia 得“國家” |
+| Emoji 推荐 | `enableEmoji`，默认开 | 关闭后 haha 不再出现 😃 🐸，xiao 不再出现 😁 |
+| 颜文字推荐 | `enableKaomoji`，默认开 | 关闭后 woaini 不再出现“I Love You..〆(・∀・＊)” |
+| 繁体 | `defaultTraditional`，只在服务启动时生效 | guojia 得“國家” |
 
-插件自己处理翻页（见“翻页与选词”），所以同样按这几项决定哪些标点用来翻页。`enableEmoji`、`enableKaomoji` 写入 `config.json` 后没有效果，暂不提供。
+以上各项经管道修改都立即生效（繁体除外），在 1.1.1.12 上逐项实测；写进 `config.json` 后启动服务同样生效。插件自己处理翻页（见“翻页与选词”），所以同样按这几项决定哪些标点用来翻页。
 
 ## 桌面环境
 

@@ -53,8 +53,8 @@ if [ ! -f /state/prefix/.doubao-initialized ] ||
     /tools/opt/wine-stable/bin/wineserver -k
     touch /state/prefix/.doubao-initialized
 fi
-# The engine reads config.json only at start; settings chosen in Fcitx5
-# replace the matching entries there.
+# Settings chosen in Fcitx5 replace the matching entries in config.json, so
+# the engine starts with them; later changes reach it through its settings pipe.
 if [ -f /settings.json ]; then
     python3 -I - /settings.json "/state/prefix/drive_c/users/$USER/AppData/Roaming/DoubaoIme/conf/config.json" <<'PY' || echo "doubao-engine-host: could not apply engine-settings.json" >&2
 import json, os, sys

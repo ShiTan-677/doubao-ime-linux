@@ -38,6 +38,9 @@ public:
     // Commits candidate `index` of the whole list, whatever page the engine shows.
     std::optional<Snapshot> select(int index);
     std::optional<Snapshot> reset();
+    // Sends a settings patch (one line of JSON) to the running engine, which
+    // applies it at once. Returns false when the engine could not take it.
+    bool updateSettings(const std::string &patch);
     // Stops the engine (letting it exit cleanly) and starts it again at once.
     void restart();
 

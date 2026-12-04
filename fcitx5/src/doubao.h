@@ -59,6 +59,8 @@ private:
 
     fcitx::Instance *instance_;
     DoubaoConfig config_;
+    // Traditional output as of the engine's start; the engine reads it only then.
+    bool startedTraditional_ = false;
     std::unique_ptr<EngineHost> host_;
     std::unique_ptr<fcitx::EventSourceTime> pendingTimer_;
     std::vector<Pending> pending_;

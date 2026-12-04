@@ -22,6 +22,8 @@ typedef int (__cdecl *KeyEvent)(const char *, unsigned int, unsigned long long, 
                                 char, char *, int, int *, char *, int, int *, unsigned int *);
 static int query(HMODULE module);
 static const char *pipe_address = "\\\\.\\pipe\\ObricIme\\oime-server";
+/* The service's settings pipe, the one the original settings program uses. */
+static const char *settings_pipe = "\\\\.\\pipe\\DoubaoIme\\settings-rpc";
 
 /* Owned protocol v1: one bounded ASCII request per line, one JSON snapshot.
  * The original pipe protocol remains entirely inside the original DLL.
@@ -168,6 +170,41 @@ static unsigned long long select_candidate(KeyDown key, ReadComposition composit
     return selected == index ? press(key, VK_SPACE) : 0;
 }
 
+/* Change settings while the service runs, as the original settings program
+ * does. Each request gets its own connection and is one message each way: a
+ * 4-byte little-endian length, then UTF-8 JSON. The request is
+ * {"version":1,"requestId":...,"method":"settings.update","payload":{"patch":...}}
+ * and the reply {"ok":true,"payload":{"snapshot":...}} carries all settings.
+ * The service saves the change to config.json itself. Returns 0 on success.
+ */
+static int update_settings(unsigned long long id, const char *patch) {
+    static char request[8192], reply[65536];
+    int length = snprintf(request, sizeof(request),
+                          "{\"version\":1,\"requestId\":\"doubao-linux-%llu\",\"method\":\"settings.update\","
+                          "\"payload\":{\"patch\":%s}}", id, patch);
+    if (length <= 0 || length >= (int)sizeof(request)) return 5;
+    if (!WaitNamedPipeA(settings_pipe, 2000)) return 6;
+    HANDLE pipe = CreateFileA(settings_pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (pipe == INVALID_HANDLE_VALUE) return 6;
+    unsigned char header[4] = {length & 0xff, (length >> 8) & 0xff, (length >> 16) & 0xff, (length >> 24) & 0xff};
+    DWORD done = 0, total, size;
+    int status = 7;
+    if (WriteFile(pipe, header, 4, &done, NULL) && done == 4 &&
+        WriteFile(pipe, request, (DWORD)length, &done, NULL) && done == (DWORD)length) {
+        for (total = 0; total < 4 && ReadFile(pipe, header + total, 4 - total, &done, NULL) && done; total += done) {}
+        size = header[0] | header[1] << 8 | header[2] << 16 | (DWORD)header[3] << 24;
+        if (total == 4 && size < sizeof(reply)) {
+            for (total = 0; total < size && ReadFile(pipe, reply + total, size - total, &done, NULL) && done;
+                 total += done) {}
+            reply[total] = '\0';
+            if (total == size) status = strstr(reply, "\"ok\":true") ? 0 : 8;
+            if (getenv("DOUBAO_BRIDGE_DEBUG")) fprintf(stderr, "settings reply: %s\n", reply);
+        }
+    }
+    CloseHandle(pipe);
+    return status;
+}
+
 static int json_snapshot(HMODULE module, unsigned long long id, unsigned long long key_result) {
     ReadText commit;
     ReadComposition composition;
@@ -226,7 +263,8 @@ static int session(HMODULE module) {
     if (!focus || !unfocus || !key || !composition || !candidates) return 3;
     FARPROC raw_key_event = GetProcAddress(module, "RpcPipe_KeyEvent");
     memcpy(&key_event, &raw_key_event, sizeof(key_event));
-    char line[128], operation[24];
+    static char line[8192];
+    char operation[24];
     unsigned long long id, result;
     unsigned int vk, modifiers;
     while (fgets(line, sizeof(line), stdin)) {
@@ -256,6 +294,15 @@ static int session(HMODULE module) {
             result = send_key(key, vk, flags);
         } else if (strcmp(operation, "SELECT") == 0 && fields == 3 && vk < 1024) {
             result = select_candidate(key, composition, candidates, (int)vk);
+        } else if (strcmp(operation, "SETTINGS") == 0) {
+            /* "<id> SETTINGS <patch JSON>", answered only with whether it applied. */
+            char *patch = strstr(line, "SETTINGS") + 8;
+            patch[strcspn(patch, "\r\n")] = '\0';
+            int status = update_settings(id, patch);
+            printf("{\"version\":1,\"id\":%llu,\"ok\":%s,\"settings_status\":%d}\n",
+                   id, status ? "false" : "true", status);
+            fflush(stdout);
+            continue;
         } else if (strcmp(operation, "QUIT") == 0 && fields == 2) {
             key(pipe_address, VK_ESCAPE, 1, "");
             unfocus(pipe_address);

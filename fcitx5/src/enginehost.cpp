@@ -26,6 +26,8 @@ constexpr int kKeyTimeoutMs = 800;
 // Selecting may page the engine and walk its highlight, a few keys in a row.
 constexpr int kSelectTimeoutMs = 2000;
 constexpr int kWarmupTimeoutMs = 5000;
+// The bridge waits up to 2 s for the settings pipe, then 5 s for its reply.
+constexpr int kSettingsTimeoutMs = 8000;
 constexpr size_t kMaxLine = 128 * 1024;
 
 uint64_t nowUsec() { return fcitx::now(CLOCK_MONOTONIC); }
@@ -321,6 +323,35 @@ std::optional<Snapshot> EngineHost::reset() {
         return std::nullopt;
     }
     return request("RESET", kKeyTimeoutMs);
+}
+
+bool EngineHost::updateSettings(const std::string &patch) {
+    if (!ready_ || toHost_ < 0 || patch.find('\n') != std::string::npos) {
+        return false;
+    }
+    const uint64_t id = ++sequence_;
+    const std::string line = std::to_string(id) + " SETTINGS " + patch + "\n";
+    if (write(toHost_, line.data(), line.size()) != static_cast<ssize_t>(line.size())) {
+        fail("write error");
+        return false;
+    }
+    while (auto reply = readLine(kSettingsTimeoutMs)) {
+        if (reply->empty() || (*reply)[0] != '{') {
+            continue;
+        }
+        auto fields = parseFlatJson(*reply);
+        if (!fields || (*fields)["id"] != std::to_string(id)) {
+            fail("bad reply");
+            return false;
+        }
+        // A refused patch leaves the engine running; the caller restarts it.
+        if ((*fields)["ok"] != "true") {
+            FCITX_WARN() << "doubao: engine refused settings, status " << (*fields)["settings_status"];
+            return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 void EngineHost::stop() {

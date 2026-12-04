@@ -169,9 +169,10 @@ std::string hostCommand() {
 } // namespace
 
 DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
-    // The settings reach the engine at its start, so write them before it starts.
+    // The engine reads the settings file when it starts, so write it first.
     fcitx::readAsIni(config_, kConfigFile);
     writeEngineSettings();
+    startedTraditional_ = *config_.traditional;
     pendingTimer_ = instance_->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, 0, 0, [this](fcitx::EventSourceTime *, uint64_t) {
             runPending();
@@ -193,17 +194,25 @@ void DoubaoEngine::setConfig(const fcitx::RawConfig &raw) {
 
 void DoubaoEngine::reloadConfig() {
     fcitx::readAsIni(config_, kConfigFile);
-    if (writeEngineSettings()) {
-        // The engine reads its settings only when it starts.
-        if (auto *ic = owner_.get(); ic && composing_) {
-            clear(ic);
-        }
-        host_->restart();
+    if (!writeEngineSettings()) {
+        return;
     }
+    if (auto *ic = owner_.get(); ic && composing_) {
+        clear(ic);
+    }
+    // The running engine takes changes through its settings pipe, except for
+    // traditional output, which it reads only when it starts.
+    if (*config_.traditional == startedTraditional_ &&
+        host_->updateSettings(engineSettingsJson(config_))) {
+        return;
+    }
+    startedTraditional_ = *config_.traditional;
+    host_->restart();
 }
 
 // Writes the engine's share of the settings where doubao-engine-host merges
-// them into the engine's config.json. Returns whether they changed.
+// them into the engine's config.json before the engine starts. Returns
+// whether they changed.
 bool DoubaoEngine::writeEngineSettings() {
     namespace fs = std::filesystem;
     const fs::path dir = fs::path(fcitx::StandardPath::global().userDirectory(

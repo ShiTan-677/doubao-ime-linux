@@ -13,15 +13,15 @@ std::string engineSettingsJson(const DoubaoConfig &config) {
     case InputScheme::Pinyin: break;
     case InputScheme::Xiaohe:
         keyboardType = "shuangpin";
-        extra = ",\n    \"shuangpinScheme_v3\": \"xiaohe\"";
+        extra = ", \"shuangpinScheme_v3\": \"xiaohe\"";
         break;
     case InputScheme::Ziranma:
         keyboardType = "shuangpin";
-        extra = ",\n    \"shuangpinScheme_v3\": \"ziranma\"";
+        extra = ", \"shuangpinScheme_v3\": \"ziranma\"";
         break;
     case InputScheme::Wubi86:
         keyboardType = "wubi";
-        extra = ",\n    \"wubiScheme\": \"86\"";
+        extra = ", \"wubiScheme\": \"86\"";
         break;
     }
 
@@ -56,14 +56,18 @@ std::string engineSettingsJson(const DoubaoConfig &config) {
         pageKeyList += (pageKeyList.empty() ? "\"" : ", \"") + key + "\"";
     }
 
+    // The original settings program marks the emoji and kaomoji switches as
+    // the user's choice, as well as the fuzzy flags; do the same.
     auto flag = [](bool on) { return on ? "true" : "false"; };
-    return std::string("{\n  \"keyboard\": {\n") +
-           "    \"keyboardType_v3\": \"" + keyboardType + "\"" + extra + ",\n" +
-           "    \"enableFuzzy\": " + flag(*fuzzy.enabled) + ",\n" +
-           "    \"fuzzyFlags\": " + std::to_string(fuzzyFlags) + ",\n" +
-           "    \"enableSmartFuzzy\": " + flag(*config.smartFuzzy) + ",\n" +
-           "    \"turnPageKeys\": [" + pageKeyList + "],\n" +
-           "    \"defaultTraditional\": " + flag(*config.traditional) + "\n  }\n}\n";
+    return std::string("{\"keyboard\": {") +
+           "\"keyboardType_v3\": \"" + keyboardType + "\"" + extra + ", " +
+           "\"enableFuzzy\": " + flag(*fuzzy.enabled) + ", " +
+           "\"fuzzyFlags\": " + std::to_string(fuzzyFlags) + ", \"fuzzyFlagsMark\": true, " +
+           "\"enableSmartFuzzy\": " + flag(*config.smartFuzzy) + ", " +
+           "\"turnPageKeys\": [" + pageKeyList + "], " +
+           "\"enableEmoji\": " + flag(*config.emoji) + ", \"hasUserModifiedEmojiRecommendation\": true, " +
+           "\"enableKaomoji\": " + flag(*config.kaomoji) + ", \"hasUserModifiedKaomojiRecommendation\": true, " +
+           "\"defaultTraditional\": " + flag(*config.traditional) + "}}";
 }
 
 } // namespace doubao

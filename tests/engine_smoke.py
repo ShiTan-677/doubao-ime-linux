@@ -78,6 +78,19 @@ def main():
     got = selected["commit"] or selected["preedit"][:len(candidates[3])]
     check("SELECT commits the chosen candidate", got, candidates[3])
 
+    # Settings change in the running engine, through its settings pipe.
+    def emoji_shown(on):
+        reply = request("SETTINGS " + json.dumps({"keyboard": {
+            "enableEmoji": on, "hasUserModifiedEmojiRecommendation": True}}))
+        check(f"SETTINGS turns emoji {'on' if on else 'off'}", reply["ok"], True)
+        request("RESET")
+        shown = type_keys([ord(c) for c in "HAHA"])["candidates_text"].split("\n")
+        request("RESET")
+        return "😃" in shown
+
+    check("haha offers no emoji with emoji off", emoji_shown(False), False)
+    check("haha offers an emoji with emoji on", emoji_shown(True), True)
+
     host.stdin.write(f"{sequence + 1} QUIT\n")
     host.stdin.close()
     host.wait(timeout=60)
