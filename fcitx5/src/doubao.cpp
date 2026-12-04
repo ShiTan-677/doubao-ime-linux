@@ -16,12 +16,15 @@
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/log.h>
+#include <fcitx-utils/misc.h>
 #include <fcitx-utils/standardpath.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
+#include <fcitx/statusarea.h>
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
+#include <fcitx/userinterfacemanager.h>
 
 namespace doubao {
 namespace {
@@ -166,6 +169,13 @@ std::string hostCommand() {
     return FCITX5_DOUBAO_HOST;
 }
 
+std::string settingsCommand() {
+    if (const char *env = std::getenv("DOUBAO_SETTINGS_WINDOW"); env && *env) {
+        return env;
+    }
+    return FCITX5_DOUBAO_SETTINGS;
+}
+
 } // namespace
 
 DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
@@ -173,6 +183,12 @@ DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
     fcitx::readAsIni(config_, kConfigFile);
     writeEngineSettings();
     startedTraditional_ = *config_.traditional;
+    settingsAction_.setShortText("设置");
+    settingsAction_.setLongText("打开豆包输入法设置");
+    settingsAction_.setIcon("preferences-system");
+    settingsAction_.connect<fcitx::SimpleAction::Activated>(
+        [](fcitx::InputContext *) { fcitx::startProcess({settingsCommand()}); });
+    instance_->userInterfaceManager().registerAction("doubao-settings", &settingsAction_);
     pendingTimer_ = instance_->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, 0, 0, [this](fcitx::EventSourceTime *, uint64_t) {
             runPending();
@@ -194,7 +210,11 @@ void DoubaoEngine::setConfig(const fcitx::RawConfig &raw) {
 
 void DoubaoEngine::reloadConfig() {
     fcitx::readAsIni(config_, kConfigFile);
-    if (!writeEngineSettings()) {
+    const bool changed = writeEngineSettings();
+    // The settings window asks for a user dictionary restore by leaving a
+    // backup for doubao-engine-host, which swaps it in before the next start.
+    const bool restore = std::filesystem::exists(settingsDirectory() / "restore-dict.tar.gz");
+    if (!changed && !restore) {
         return;
     }
     if (auto *ic = owner_.get(); ic && composing_) {
@@ -202,7 +222,7 @@ void DoubaoEngine::reloadConfig() {
     }
     // The running engine takes changes through its settings pipe, except for
     // traditional output, which it reads only when it starts.
-    if (*config_.traditional == startedTraditional_ &&
+    if (!restore && *config_.traditional == startedTraditional_ &&
         host_->updateSettings(engineSettingsJson(config_))) {
         return;
     }
@@ -210,14 +230,18 @@ void DoubaoEngine::reloadConfig() {
     host_->restart();
 }
 
+std::filesystem::path DoubaoEngine::settingsDirectory() {
+    return std::filesystem::path(fcitx::StandardPath::global().userDirectory(
+               fcitx::StandardPath::Type::Config)) /
+           "doubao-ime-linux";
+}
+
 // Writes the engine's share of the settings where doubao-engine-host merges
 // them into the engine's config.json before the engine starts. Returns
 // whether they changed.
 bool DoubaoEngine::writeEngineSettings() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(fcitx::StandardPath::global().userDirectory(
-                             fcitx::StandardPath::Type::Config)) /
-                         "doubao-ime-linux";
+    const fs::path dir = settingsDirectory();
     const fs::path file = dir / "engine-settings.json";
     const std::string json = engineSettingsJson(config_);
     std::ifstream in(file);
@@ -513,6 +537,10 @@ void DoubaoEngine::deactivate(const fcitx::InputMethodEntry &entry,
         sendKey(ic, kVkReturn);
     }
     reset(entry, event);
+}
+
+void DoubaoEngine::activate(const fcitx::InputMethodEntry &, fcitx::InputContextEvent &event) {
+    event.inputContext()->statusArea().addAction(fcitx::StatusGroup::InputMethod, &settingsAction_);
 }
 
 } // namespace doubao

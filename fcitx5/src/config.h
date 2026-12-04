@@ -39,6 +39,8 @@ FCITX_CONFIGURATION(
 
 FCITX_CONFIGURATION(
     DoubaoConfig,
+    fcitx::ExternalOption settingsWindow{this, "SettingsWindow", "打开豆包输入法设置…",
+                                         FCITX5_DOUBAO_SETTINGS};
     fcitx::Option<InputScheme> scheme{this, "Scheme", "输入方案", InputScheme::Pinyin};
     fcitx::Option<FuzzyConfig> fuzzy{this, "Fuzzy", "模糊音"};
     fcitx::Option<bool> smartFuzzy{this, "SmartFuzzy", "智能模糊音（自动纠正常见的音近输入）", true};

@@ -2,12 +2,14 @@
 #ifndef FCITX5_DOUBAO_DOUBAO_H
 #define FCITX5_DOUBAO_DOUBAO_H
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <fcitx/action.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addoninstance.h>
 #include <fcitx/addonmanager.h>
@@ -27,6 +29,8 @@ public:
     void reset(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) override;
     void deactivate(const fcitx::InputMethodEntry &entry,
                     fcitx::InputContextEvent &event) override;
+    void activate(const fcitx::InputMethodEntry &entry,
+                  fcitx::InputContextEvent &event) override;
 
     const fcitx::Configuration *getConfig() const override { return &config_; }
     void setConfig(const fcitx::RawConfig &raw) override;
@@ -49,6 +53,8 @@ private:
     void clear(fcitx::InputContext *ic);
     void commitOutside(fcitx::InputContext *ic, const std::string &text);
     bool writeEngineSettings();
+    // ~/.config/doubao-ime-linux, shared with doubao-engine-host.
+    static std::filesystem::path settingsDirectory();
     bool isPageKey(fcitx::KeySym sym, int &direction) const;
 
     struct Pending {
@@ -59,6 +65,8 @@ private:
 
     fcitx::Instance *instance_;
     DoubaoConfig config_;
+    // "设置" in the input method menu; opens the settings window.
+    fcitx::SimpleAction settingsAction_;
     // Traditional output as of the engine's start; the engine reads it only then.
     bool startedTraditional_ = false;
     std::unique_ptr<EngineHost> host_;

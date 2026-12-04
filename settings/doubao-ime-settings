@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""豆包输入法设置: one settings window for the Doubao IME on Linux.
+
+The window keeps no settings of its own. Pinyin settings, voice hotkeys and
+the candidate font are read from and written to Fcitx5 over D-Bus
+(org.fcitx.Fcitx.Controller1 GetConfig / SetConfig), the same settings the
+Fcitx5 configuration tool shows, so a change in either place shows in the
+other. Voice scenes and the microphone belong to fcitx5-vinput and go through
+its `vinput` command. The pages follow the original Windows settings program.
+
+usage: doubao-ime-settings [--page=keyboard|voice|appearance|dictionary|about]
+"""
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+
+APP_ID = "io.github.shitan677.DoubaoImeSettings"
+FCITX = "org.fcitx.Fcitx5"
+CONTROLLER = "org.fcitx.Fcitx.Controller1"
+DOUBAO_URI = "fcitx://config/inputmethod/doubao"
+VINPUT_URI = "fcitx://config/addon/vinput"
+CLASSICUI_URI = "fcitx://config/addon/classicui"
+ORGANIZE_SCENE = "doubao-organize"
+RAW_SCENE = "__raw__"
+HOME = os.path.expanduser("~")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "doubao-ime-linux")
+STATE = os.environ.get("DOUBAO_ENGINE_STATE") or os.path.join(DATA, "engine")
+BACKUPS = os.path.join(DATA, "backups")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "doubao-ime-linux")
+# doubao-engine-host swaps this backup in for the user dictionary before the
+# engine starts; the plugin restarts the engine when it finds the file.
+RESTORE = os.path.join(CONFIG, "restore-dict.tar.gz")
+PROJECT_URL = "https://github.com/ShiTan-677/doubao-ime-linux"
+
+# The accent color of the original settings program; everything else is native.
+CSS = b"""
+@define-color accent_bg_color #4f84ff;
+@define-color accent_color #3d6fe6;
+@define-color accent_fg_color #ffffff;
+.app-title { font-weight: bold; }
+"""
+
+SCHEMES = ["全拼", "小鹤双拼", "自然码双拼", "五笔86"]
+# Grouped the way the original fuzzy pinyin dialog groups them.
+FUZZY = [
+    ("声母", [("Z_Zh", "z ↔ zh"), ("C_Ch", "c ↔ ch"), ("S_Sh", "s ↔ sh"), ("L_N", "l ↔ n"),
+              ("F_H", "f ↔ h"), ("R_L", "r ↔ l")]),
+    ("韵母", [("An_Ang", "an ↔ ang"), ("En_Eng", "en ↔ eng"), ("In_Ing", "in ↔ ing"),
+              ("Ian_Iang", "ian ↔ iang"), ("Uan_Uang", "uan ↔ uang"), ("Eng_Ong", "eng ↔ ong"),
+              ("Un_Ong", "un ↔ ong")]),
+    ("拼音音节", [("Hui_Fei", "hui ↔ fei"), ("Huang_Wang", "huang ↔ wang")]),
+]
+PAGE_KEYS = [("PageMinusEqual", "减号等号", "-  ="), ("PageBrackets", "左右中括号", "[  ]"),
+             ("PageCommaPeriod", "逗号句号", ",  .")]
+TRIGGER_MODES = [("Hold", "长按模式", "按住说话，松手结束"),
+                 ("Tap", "免按模式", "按一次开始说话，再按一次结束"),
+                 ("Both", "两种都用", "短按进入免按模式，按住则为长按模式")]
+KEY_NAMES = {"Alt_R": "右 Alt", "Alt_L": "左 Alt", "Control_R": "右 Ctrl", "Control_L": "左 Ctrl",
+             "Shift_R": "右 Shift", "Shift_L": "左 Shift", "Super_R": "右 Super", "Super_L": "左 Super",
+             "Control": "Ctrl", "space": "空格"}
+
+
+class Fcitx:
+    """Fcitx5's configuration over D-Bus."""
+
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def call(self, method, args, reply):
+        return self.bus.call_sync(FCITX, "/controller", CONTROLLER, method, args, GLib.VariantType(reply),
+                                  Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+    def get(self, uri):
+        """The values of a configuration as nested dicts of strings, or None."""
+        try:
+            values, _ = self.call("GetConfig", GLib.Variant("(s)", (uri,)), "(va(sa(sssva{sv})))")
+        except GLib.Error:
+            return None
+        return values or None
+
+    def set(self, uri, values):
+        """Save a whole configuration; Fcitx5 hands it to the add-on at once."""
+        def variant(value):
+            if isinstance(value, dict):
+                return GLib.Variant("a{sv}", {k: variant(v) for k, v in value.items()})
+            return GLib.Variant("s", value)
+        self.call("SetConfig", GLib.Variant("(sv)", (uri, variant(values))), "()")
+
+    def update(self, uri, path, value):
+        """Change one option, given as a path of keys, keeping the others."""
+        values = self.get(uri)
+        if values is None:
+            raise GLib.Error("Fcitx5 没有这个设置页")
+        node = values
+        for key in path[:-1]:
+            node[key] = dict(node.get(key) or {})
+            node = node[key]
+        node[path[-1]] = value
+        self.set(uri, values)
+
+    def reload_addon(self, addon):
+        self.call("ReloadAddonConfig", GLib.Variant("(s)", (addon,)), "()")
+
+    def configure(self, uri):
+        """Open Fcitx5's own configuration tool on a page."""
+        name = uri.rsplit("/", 1)[-1]
+        method = "ConfigureIM" if "/inputmethod/" in uri else "ConfigureAddon"
+        self.call(method, GLib.Variant("(s)", (name,)), "()")
+
+
+def vinput(*args):
+    """Run the vinput command with JSON output; None when it is missing or fails."""
+    if not shutil.which("vinput"):
+        return None
+    try:
+        out = subprocess.run(["vinput", "-j", *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        return json.loads(out.stdout) if out.stdout.strip() else {}
+    except ValueError:
+        return {}
+
+
+def user_dict_dir():
+    """The engine's user dictionary inside its Wine prefix."""
+    return os.path.join(STATE, "prefix", "drive_c", "users", os.environ.get("USER", ""),
+                        "AppData", "Roaming", "DoubaoIme", "dict")
+
+
+def last_saved(path):
+    """When anything below path last changed, as local time text."""
+    newest = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+            except OSError:
+                pass
+    return datetime.datetime.fromtimestamp(newest).strftime("%Y-%m-%d %H:%M") if newest else "尚未保存"
+
+
+def keys_label(keys):
+    """Fcitx5 key list ({"0": "Alt_R", ...}) as readable text."""
+    if not isinstance(keys, dict):
+        return "未设置"
+    values = [keys[k] for k in sorted(keys, key=lambda k: int(k) if k.isdigit() else 0) if keys[k]]
+    return "、".join("+".join(KEY_NAMES.get(p, p) for p in key.split("+")) for key in values) or "未设置"
+
+
+def font_size(font):
+    """Split a Pango font description such as "Sans 10" into family and size."""
+    family, _, size = font.rpartition(" ")
+    return (family, int(size)) if size.isdigit() and family else (font or "Sans", 10)
+
+
+class SettingsWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="豆包输入法设置", default_width=880, default_height=660)
+        self.fcitx = Fcitx()
+        self.loading = False
+        self.mic_names = []
+        self.toasts = Adw.ToastOverlay()
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
+        sidebar = Gtk.StackSidebar(stack=self.stack, vexpand=True, width_request=180)
+        side_header = Adw.HeaderBar(show_end_title_buttons=False)
+        side_header.set_title_widget(Gtk.Label(label="豆包输入法", css_classes=["app-title"]))
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.append(side_header)
+        side.append(sidebar)
+
+        self.title = Adw.WindowTitle()
+        content_header = Adw.HeaderBar(show_start_title_buttons=False)
+        content_header.set_title_widget(self.title)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(content_header)
+        content.append(self.stack)
+
+        body = Gtk.Box()
+        body.append(side)
+        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        body.append(content)
+        self.toasts.set_child(body)
+        self.set_content(self.toasts)
+
+        pages = [("keyboard", "键盘输入", "input-keyboard-symbolic", self.keyboard_page),
+                 ("voice", "语音输入", "audio-input-microphone-symbolic", self.voice_page),
+                 ("appearance", "外观", "preferences-desktop-appearance-symbolic", self.appearance_page),
+                 ("dictionary", "用户词库", "accessories-dictionary-symbolic", self.dictionary_page),
+                 ("about", "关于", "help-about-symbolic", self.about_page)]
+        for name, title, icon, build in pages:
+            page = self.stack.add_titled(build(), name, title)
+            page.set_icon_name(icon)
+        self.stack.connect("notify::visible-child", self.on_page_changed)
+        self.on_page_changed()
+
+        # Show changes made elsewhere (the Fcitx5 tool, the vinput command)
+        # whenever the window comes back to the front.
+        self.connect("notify::is-active", lambda *_: self.is_active() and self.reload())
+        self.reload()
+
+    # Building blocks -----------------------------------------------------
+
+    def toast(self, text):
+        self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
+
+    def on_page_changed(self, *_):
+        child = self.stack.get_visible_child()
+        if child is not None:
+            self.title.set_title(self.stack.get_page(child).get_title())
+
+    def quiet(self, handler):
+        """Run handler for user changes only, not while showing loaded values."""
+        return lambda *args: None if self.loading else handler(*args)
+
+    def switch_row(self, group, title, subtitle, on_change):
+        row = Adw.ActionRow(title=title, subtitle=subtitle)
+        switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        switch.connect("notify::active", self.quiet(lambda s, _: on_change(s.get_active())))
+        row.add_suffix(switch)
+        row.set_activatable_widget(switch)
+        group.add(row)
+        return switch
+
+    def value_row(self, group, title, subtitle=""):
+        row = Adw.ActionRow(title=title, subtitle=subtitle)
+        label = Gtk.Label(css_classes=["dim-label"], ellipsize=3, max_width_chars=40)
+        row.add_suffix(label)
+        group.add(row)
+        return label
+
+    def button_row(self, group, title, subtitle, label, on_click, css=()):
+        row = Adw.ActionRow(title=title, subtitle=subtitle)
+        button = Gtk.Button(label=label, valign=Gtk.Align.CENTER, css_classes=list(css))
+        button.connect("clicked", lambda *_: on_click())
+        row.add_suffix(button)
+        group.add(row)
+        return row
+
+    def save(self, uri, path, value):
+        try:
+            self.fcitx.update(uri, path, value)
+        except GLib.Error as error:
+            self.toast(f"保存失败：{error.message}")
+            self.reload()
+
+    def open_fcitx(self, uri):
+        try:
+            self.fcitx.configure(uri)
+        except GLib.Error:
+            self.toast("无法打开 Fcitx5 设置")
+
+    # 键盘输入 --------------------------------------------------------------
+
+    def keyboard_page(self):
+        page = Adw.PreferencesPage()
+        self.doubao_missing = Adw.PreferencesGroup(
+            description="没有连上 Fcitx5 里的豆包拼音。请确认 Fcitx5 正在运行、豆包拼音已经安装，然后重新打开本窗口。")
+        page.add(self.doubao_missing)
+        self.doubao_groups = []
+        save = lambda path: lambda value: self.save(DOUBAO_URI, path, value)  # noqa: E731
+
+        group = Adw.PreferencesGroup(title="输入方式")
+        self.scheme = Adw.ComboRow(title="输入方案", model=Gtk.StringList.new(SCHEMES))
+        self.scheme.connect("notify::selected", self.quiet(lambda r, _: save(["Scheme"])(SCHEMES[r.get_selected()])))
+        group.add(self.scheme)
+        self.doubao_groups.append(group)
+
+        group = Adw.PreferencesGroup(title="默认输入状态")
+        self.traditional = self.switch_row(group, "默认输入繁体", "切换后引擎会重启，约 2 秒",
+                                           lambda on: save(["Traditional"])(str(on)))
+        self.doubao_groups.append(group)
+
+        group = Adw.PreferencesGroup(title="候选翻页快捷键")
+        self.page_keys = {}
+        for name, title, keys in PAGE_KEYS:
+            self.page_keys[name] = self.switch_row(group, title, keys, lambda on, n=name: save([n])(str(on)))
+        self.doubao_groups.append(group)
+
+        group = Adw.PreferencesGroup(title="模糊拼音")
+        self.fuzzy_enabled = self.switch_row(group, "启用模糊拼音", "", lambda on: save(["Fuzzy", "Enabled"])(str(on)))
+        self.fuzzy = {}
+        self.fuzzy_sections = []
+        for section, pairs in FUZZY:
+            expander = Adw.ExpanderRow(title=section)
+            for name, label in pairs:
+                row = Adw.ActionRow(title=label)
+                check = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+                check.connect("toggled", self.quiet(lambda c, n=name: save(["Fuzzy", n])(str(c.get_active()))))
+                row.add_prefix(check)
+                row.set_activatable_widget(check)
+                expander.add_row(row)
+                self.fuzzy[name] = check
+            group.add(expander)
+            self.fuzzy_sections.append(expander)
+        self.smart_fuzzy = self.switch_row(group, "智能模糊音", "自动纠正常见的音近输入",
+                                           lambda on: save(["SmartFuzzy"])(str(on)))
+        self.doubao_groups.append(group)
+
+        group = Adw.PreferencesGroup(title="表情和颜文字推荐")
+        self.emoji = self.switch_row(group, "Emoji 推荐", "例如输入 haha 时推荐 😃", lambda on: save(["Emoji"])(str(on)))
+        self.kaomoji = self.switch_row(group, "颜文字推荐", "例如输入 woaini 时推荐颜文字",
+                                       lambda on: save(["Kaomoji"])(str(on)))
+        self.doubao_groups.append(group)
+
+        for group in self.doubao_groups:
+            page.add(group)
+        group = Adw.PreferencesGroup()
+        self.button_row(group, "在 Fcitx5 设置中查看", "两边是同一份设置，改动互相可见", "打开",
+                        lambda: self.open_fcitx(DOUBAO_URI))
+        page.add(group)
+        return page
+
+    # 语音输入 --------------------------------------------------------------
+
+    def voice_page(self):
+        page = Adw.PreferencesPage()
+        self.vinput_missing = Adw.PreferencesGroup(
+            description="语音输入由 fcitx5-vinput 提供，没有找到它。请按项目说明安装后重新打开本窗口。")
+        page.add(self.vinput_missing)
+
+        self.voice_mode_group = Adw.PreferencesGroup(title="语音输入模式")
+        self.voice_mode = {}
+        first = None
+        for value, title, subtitle in TRIGGER_MODES:
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            check = Gtk.CheckButton(valign=Gtk.Align.CENTER, group=first)
+            first = first or check
+            check.connect("toggled", self.quiet(
+                lambda c, v=value: c.get_active() and self.save(VINPUT_URI, ["TriggerMode"], v)))
+            row.add_prefix(check)
+            row.set_activatable_widget(check)
+            self.voice_mode_group.add(row)
+            self.voice_mode[value] = check
+        page.add(self.voice_mode_group)
+
+        self.voice_keys_group = Adw.PreferencesGroup(title="快捷键", description="在 Fcitx5 的语音设置页里录入新的按键")
+        edit = Gtk.Button(label="修改快捷键", valign=Gtk.Align.CENTER, css_classes=["flat"])
+        edit.connect("clicked", lambda *_: self.open_fcitx(VINPUT_URI))
+        self.voice_keys_group.set_header_suffix(edit)
+        self.trigger_keys = self.value_row(self.voice_keys_group, "语音输入")
+        self.command_keys = self.value_row(self.voice_keys_group, "语音命令", "说出要求，修改选中的文字")
+        self.menu_keys = self.value_row(self.voice_keys_group, "命令面板", "切换场景、识别服务等")
+        page.add(self.voice_keys_group)
+
+        self.mic_group = Adw.PreferencesGroup(title="麦克风选择")
+        self.mic = Adw.ComboRow(title="麦克风", model=Gtk.StringList.new(["自动检测"]))
+        self.mic.connect("notify::selected", self.quiet(lambda r, _: self.set_microphone(r.get_selected())))
+        self.mic_group.add(self.mic)
+        page.add(self.mic_group)
+
+        self.organize_group = Adw.PreferencesGroup(title="智能文字整理")
+        self.organize = self.switch_row(self.organize_group, "智能文字整理",
+                                        "语音输入后，由豆包自动排版、纠错、润色", self.set_organize)
+        page.add(self.organize_group)
+
+        group = Adw.PreferencesGroup()
+        self.button_row(group, "更多语音设置", "识别服务、模型等，由 fcitx5-vinput 提供", "打开", self.open_vinput_gui)
+        page.add(group)
+        return page
+
+    def set_microphone(self, index):
+        device = "default" if index == 0 else self.mic_names[index - 1]
+        if vinput("device", "use", device) is None:
+            self.toast("切换麦克风失败")
+            self.reload()
+
+    def set_organize(self, on):
+        if vinput("scene", "use", ORGANIZE_SCENE if on else RAW_SCENE) is None:
+            self.toast("没有找到“豆包整理”场景" if on else "切换失败")
+            self.reload()
+
+    def open_vinput_gui(self):
+        try:
+            subprocess.Popen(["vinput-gui"], start_new_session=True)
+        except OSError:
+            self.toast("没有找到 vinput-gui")
+
+    # 外观 ----------------------------------------------------------------
+
+    def appearance_page(self):
+        page = Adw.PreferencesPage()
+        self.candidate_group = Adw.PreferencesGroup(title="候选框", description="候选框由 Fcitx5 的经典用户界面绘制")
+        row = Adw.ActionRow(title="候选字大小")
+        self.font_size = Gtk.SpinButton.new_with_range(8, 32, 1)
+        self.font_size.set_valign(Gtk.Align.CENTER)
+        self.font_size.connect("value-changed", self.quiet(lambda s: self.set_font_size(s.get_value_as_int())))
+        row.add_suffix(self.font_size)
+        self.candidate_group.add(row)
+        self.button_row(self.candidate_group, "更多候选框设置", "字体、主题、竖排等", "打开",
+                        lambda: self.open_fcitx(CLASSICUI_URI))
+        page.add(self.candidate_group)
+
+        group = Adw.PreferencesGroup(title="主题模式")
+        self.value_row(group, "本窗口", "跟随系统的浅色、深色设置")
+        page.add(group)
+        return page
+
+    def set_font_size(self, size):
+        values = self.fcitx.get(CLASSICUI_URI) or {}
+        family, _ = font_size(values.get("Font", "Sans 10"))
+        self.save(CLASSICUI_URI, ["Font"], f"{family} {size}")
+
+    # 用户词库 --------------------------------------------------------------
+
+    def dictionary_page(self):
+        page = Adw.PreferencesPage()
+        group = Adw.PreferencesGroup(
+            title="学到的词", description="引擎每选词 50 次自动保存一次学到的词频。词库只在本机，不会上传。")
+        self.dict_saved = self.value_row(group, "最近保存")
+        self.button_row(group, "词库位置", "在原厂引擎的数据目录里", "打开文件夹", self.open_dict_folder)
+        page.add(group)
+
+        group = Adw.PreferencesGroup(title="备份")
+        self.button_row(group, "备份词库", "保存到 ~/.local/share/doubao-ime-linux/backups", "备份", self.backup)
+        self.button_row(group, "从备份恢复", "恢复前会先自动备份当前词库，引擎随后重启", "选择备份…",
+                        self.choose_restore)
+        page.add(group)
+        return page
+
+    def open_dict_folder(self):
+        path = user_dict_dir()
+        if not os.path.isdir(path):
+            self.toast("词库还不存在，先打几个字再试")
+            return
+        Gtk.show_uri(self, GLib.filename_to_uri(path), Gdk.CURRENT_TIME)
+
+    def backup(self, quiet=False):
+        path = user_dict_dir()
+        if not os.path.isdir(path):
+            if not quiet:
+                self.toast("词库还不存在，没有可备份的内容")
+            return
+        os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
+        name = datetime.datetime.now().strftime("dict-%Y%m%d-%H%M%S.tar.gz")
+        with tarfile.open(os.path.join(BACKUPS, name), "w:gz") as tar:
+            tar.add(path, arcname="dict")
+        if not quiet:
+            self.toast(f"已备份为 {name}")
+
+    def choose_restore(self):
+        backups = sorted((f for f in os.listdir(BACKUPS) if f.endswith(".tar.gz")), reverse=True) \
+            if os.path.isdir(BACKUPS) else []
+        if not backups:
+            self.toast("还没有备份")
+            return
+        dialog = Adw.MessageDialog(transient_for=self, heading="从备份恢复词库",
+                                   body="这份备份之后学到的词会被替换。当前词库会先自动备份，然后引擎重启。")
+        choice = Gtk.DropDown(model=Gtk.StringList.new(backups))
+        dialog.set_extra_child(choice)
+        dialog.add_response("cancel", "取消")
+        dialog.add_response("restore", "恢复")
+        dialog.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.connect("response", lambda d, r: r == "restore" and self.restore(backups[choice.get_selected()]))
+        dialog.present()
+
+    def restore(self, name):
+        # The engine owns its files while it runs, so the engine host swaps
+        # the backup in before its next start; reloading the add-on's
+        # settings makes the plugin restart the engine.
+        self.backup(quiet=True)
+        os.makedirs(CONFIG, mode=0o700, exist_ok=True)
+        shutil.copyfile(os.path.join(BACKUPS, name), RESTORE + ".new")
+        os.replace(RESTORE + ".new", RESTORE)
+        try:
+            self.fcitx.reload_addon("doubao")
+            self.toast("正在恢复，引擎重启后生效")
+        except GLib.Error:
+            self.toast("将在 Fcitx5 下次启动豆包拼音时恢复")
+
+    # 关于 ----------------------------------------------------------------
+
+    def about_page(self):
+        page = Adw.PreferencesPage()
+        group = Adw.PreferencesGroup(
+            title="豆包输入法 Linux 版",
+            description="非官方项目，与字节跳动无关。拼音由原厂 Windows 引擎在本机的离线沙箱中运行，"
+                        "语音和豆包整理由 fcitx5-vinput 提供。")
+        self.value_row(group, "版本").set_label(self.version())
+        self.button_row(group, "项目主页", "说明、反馈问题", "打开",
+                        lambda: Gtk.show_uri(self, PROJECT_URL, Gdk.CURRENT_TIME))
+        page.add(group)
+        return page
+
+    @staticmethod
+    def version():
+        try:
+            out = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "fcitx5-doubao"],
+                                 capture_output=True, text=True, timeout=5)
+            return out.stdout.strip() or "未知"
+        except (OSError, subprocess.TimeoutExpired):
+            return "未知"
+
+    # Showing the current values ------------------------------------------
+
+    def reload(self):
+        self.loading = True
+        try:
+            self.load_doubao()
+            self.load_voice()
+            self.load_appearance()
+            self.dict_saved.set_label(last_saved(user_dict_dir()))
+        finally:
+            self.loading = False
+
+    def load_doubao(self):
+        values = self.fcitx.get(DOUBAO_URI)
+        self.doubao_missing.set_visible(values is None)
+        for group in self.doubao_groups:
+            group.set_sensitive(values is not None)
+        if values is None:
+            return
+        flag = lambda key, default: values.get(key, default) == "True"  # noqa: E731
+        scheme = values.get("Scheme", SCHEMES[0])
+        self.scheme.set_selected(SCHEMES.index(scheme) if scheme in SCHEMES else 0)
+        self.traditional.set_active(flag("Traditional", "False"))
+        for name, switch in self.page_keys.items():
+            switch.set_active(flag(name, "True"))
+        fuzzy = values.get("Fuzzy") or {}
+        self.fuzzy_enabled.set_active(fuzzy.get("Enabled") == "True")
+        for name, check in self.fuzzy.items():
+            check.set_active(fuzzy.get(name) == "True")
+        for expander in self.fuzzy_sections:
+            expander.set_sensitive(fuzzy.get("Enabled") == "True")
+        self.smart_fuzzy.set_active(flag("SmartFuzzy", "True"))
+        self.emoji.set_active(flag("Emoji", "True"))
+        self.kaomoji.set_active(flag("Kaomoji", "True"))
+
+    def load_voice(self):
+        values = self.fcitx.get(VINPUT_URI)
+        scenes = vinput("scene", "list")
+        devices = vinput("device", "list")
+        self.vinput_missing.set_visible(values is None and scenes is None)
+        for group in (self.voice_mode_group, self.voice_keys_group):
+            group.set_sensitive(values is not None)
+        if values is not None:
+            mode = values.get("TriggerMode", "Both")
+            if mode in self.voice_mode:
+                self.voice_mode[mode].set_active(True)
+            self.trigger_keys.set_label(keys_label(values.get("TriggerKey")))
+            self.command_keys.set_label(keys_label(values.get("CommandKeys")))
+            self.menu_keys.set_label(keys_label(values.get("MenuKey")))
+
+        self.organize_group.set_sensitive(isinstance(scenes, list)
+                                          and any(s.get("id") == ORGANIZE_SCENE for s in scenes))
+        if isinstance(scenes, list):
+            self.organize.set_active(any(s.get("id") == ORGANIZE_SCENE and s.get("active") for s in scenes))
+
+        self.mic_group.set_sensitive(isinstance(devices, list))
+        if isinstance(devices, list):
+            inputs = [d for d in devices if not str(d.get("name", "")).endswith(".monitor")]
+            self.mic_names = [str(d.get("name", "")) for d in inputs]
+            self.mic.set_model(Gtk.StringList.new(["自动检测"] + [d.get("description") or d.get("name") for d in inputs]))
+            current = (vinput("config", "get", "/global/capture_device") or {}).get("value", "default")
+            self.mic.set_selected(self.mic_names.index(current) + 1 if current in self.mic_names else 0)
+
+    def load_appearance(self):
+        values = self.fcitx.get(CLASSICUI_URI)
+        self.candidate_group.set_sensitive(values is not None)
+        if values is not None:
+            self.font_size.set_value(font_size(values.get("Font", "Sans 10"))[1])
+
+
+class SettingsApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def do_command_line(self, command_line):
+        args = command_line.get_arguments()[1:]
+        page = next((a.split("=", 1)[1] for a in args if a.startswith("--page=")), None)
+        window = self.props.active_window or SettingsWindow(self)
+        if page and window.stack.get_child_by_name(page):
+            window.stack.set_visible_child_name(page)
+        window.present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(SettingsApp().run(sys.argv))

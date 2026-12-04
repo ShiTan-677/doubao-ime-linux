@@ -13,7 +13,8 @@
 | 拼音、候选、标点、翻页、整句 | 可日用 | `fcitx5-doubao`：Fcitx5 输入法插件，后端是 Wine 中运行的原厂 `ImeService` |
 | 用户词频学习 | 可用 | 原厂引擎每 50 次选词自动保存，跨重启保留 |
 | 语音输入、AI 整理 | 可日用 | [fcitx5-vinput](https://github.com/xifan2333/fcitx5-vinput) 的 `doubaoime-stream` 与 `doubao-organize` |
-| 设置：输入方案（全拼、小鹤 / 自然码双拼、五笔86）、模糊音、翻页键、Emoji 和颜文字推荐、繁体 | 可用 | Fcitx5 设置里的“豆包拼音”页，保存后立即生效；只有繁体需要引擎重启（约 2 秒，自动进行） |
+| 设置：输入方案（全拼、小鹤 / 自然码双拼、五笔86）、模糊音、翻页键、Emoji 和颜文字推荐、繁体 | 可用 | “豆包输入法设置”窗口或 Fcitx5 设置里的“豆包拼音”页，两边是同一份设置，保存后立即生效；只有繁体需要引擎重启（约 2 秒，自动进行） |
+| 设置窗口：语音模式与快捷键、麦克风、智能文字整理、候选字大小、用户词库备份与恢复 | 可用 | `doubao-ime-settings`（GTK 4 + libadwaita），页面按原版设置窗口排列 |
 | 皮肤、账号、词库同步 | 未开始 | |
 | IBus | 暂缓 | 先做 Fcitx5，引擎接口与框架无关，之后补 IBus 前端 |
 
@@ -56,10 +57,10 @@ cd doubao-ime-linux
 
 约占 2 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
 
-之后按 Ctrl+空格切到“豆包拼音”。输入方案、模糊音、翻页键等在 Fcitx5 配置（`fcitx5-configtool`）里选中“豆包拼音”后设置。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
+之后按 Ctrl+空格切到“豆包拼音”。设置在“豆包输入法设置”里修改：可以从应用列表打开，也可以点输入法菜单里的“设置”，或 Fcitx5 配置（`fcitx5-configtool`）里“豆包拼音”页的“打开豆包输入法设置…”。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
 
 更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
-卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删）。
+卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删；设置窗口做的词库备份在 `~/.local/share/doubao-ime-linux/backups`，同样会被删除）。
 
 ## 开发
 

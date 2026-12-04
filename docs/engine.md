@@ -90,6 +90,8 @@ Fcitx 的候选框是一行列表，没有网格，也就没有“占几格”�
 
 Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存到 `~/.config/fcitx5/conf/doubao.conf`。保存后插件经桥接（宿主协议的 `<id> SETTINGS <补丁 JSON>`）把这些项发给运行中的服务，不重启引擎；同时写到 `~/.config/doubao-ime-linux/engine-settings.json`，宿主每次启动服务前把它合并进 `config.json`，所以引擎重启或尚未就绪时设置也不会丢。全新安装时 `config.json` 尚不存在，宿主只写入这几项，服务对其余项使用默认值，第一次启动就按设置工作。
 
+设置窗口 `doubao-ime-settings`（源码 `settings/`）不保存自己的一份设置：豆包拼音的选项、vinput 的语音模式与快捷键、候选字大小都经 Fcitx5 的 D-Bus 接口 `org.fcitx.Fcitx.Controller1` 的 `GetConfig` / `SetConfig` 读写，和 Fcitx5 配置工具是同一份；vinput 的场景（“豆包整理”）和麦克风经 `vinput scene use`、`vinput device use` 修改，vinput 每次识别结束时重新读取场景。窗口回到前台时重新读取，所以在别处改过的设置会显示出来。恢复用户词库时，窗口先备份当前词库，把选中的备份放到 `~/.config/doubao-ime-linux/restore-dict.tar.gz`，再让 Fcitx5 重新载入插件设置；插件发现这个文件就重启引擎，宿主在服务启动前换入词库并删除该文件，服务运行中不会碰它的文件。
+
 繁体是例外：`defaultTraditional` 经管道写入后，服务照常保存到 `config.json`，但正在运行的服务仍输出简体，`FocusOut` / `FocusIn`、`DeActivate` 之后也不变，重启后才输出繁体。所以只有繁体改变时插件才重启引擎（约 2 秒）。服务拒绝补丁或管道不通时，插件同样退回到重启引擎。
 
 | 设置 | `config.json` 的 `keyboard` 项 | 实测 |

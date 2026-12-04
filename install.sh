@@ -38,7 +38,7 @@ INNOEXTRACT_URL=https://codeload.github.com/dscho/innoextract/tar.gz/$INNOEXTRAC
 INNOEXTRACT_SHA256=d780adf8d9111b61100adbe7f136f2eb94af889e3add0123a51560134516588d
 
 APT_PACKAGES=(
-    bubblewrap xvfb curl ca-certificates python3
+    bubblewrap xvfb curl ca-certificates python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
     cmake g++ pkg-config extra-cmake-modules gcc-mingw-w64-x86-64-posix
     libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev
     libboost-iostreams-dev libboost-filesystem-dev libboost-date-time-dev

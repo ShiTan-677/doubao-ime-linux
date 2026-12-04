@@ -44,3 +44,6 @@ jobs:
             '[Groups/0/Items/1]' 'Name=doubao' 'Layout=' '' \
             '[GroupOrder]' '0=Default' > ~/.config/fcitx5/profile
           dbus-run-session -- python3 tests/fcitx_smoke.py
+
+      - name: Change settings in the settings window
+        run: dbus-run-session -- xvfb-run -a python3 tests/settings_smoke.py

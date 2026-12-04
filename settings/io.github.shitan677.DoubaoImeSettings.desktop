@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Doubao IME Settings
+Name[zh_CN]=豆包输入法设置
+Comment=Settings for Doubao Pinyin and voice input
+Comment[zh_CN]=豆包拼音和语音输入的设置
+Exec=doubao-ime-settings
+Icon=fcitx
+Terminal=false
+Categories=Settings;
+Keywords=doubao;pinyin;input method;fcitx;豆包;输入法;拼音;
+StartupNotify=true
