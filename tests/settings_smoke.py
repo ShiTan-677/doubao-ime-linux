@@ -37,14 +37,21 @@ def load_window_module():
 
 
 def main():
-    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
-    fcitx = subprocess.Popen(["fcitx5", "--disable=vinput"], env=env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Only the window needs the display; Fcitx5 runs without one, as in fcitx_smoke.py.
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+    log = open("/tmp/settings-smoke-fcitx5.log", "w+")
+    fcitx = subprocess.Popen(["fcitx5", "--disable=vinput"], env=env, stdout=log, stderr=subprocess.STDOUT)
+    result = 1
     try:
-        sys.exit(run())
+        result = run()
     finally:
         fcitx.terminate()
         fcitx.wait(timeout=30)
+        if result:
+            log.seek(0)
+            print("--- fcitx5 log ---")
+            print(log.read()[-6000:])
+    sys.exit(result)
 
 
 def run():
