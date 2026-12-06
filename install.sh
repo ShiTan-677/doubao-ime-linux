@@ -48,7 +48,7 @@ VINPUT_REV=66a4ac2f631889a1700b5af03e42a71be6852fbe
 VINPUT_URL=https://codeload.github.com/fcitx5-vinput/fcitx5-vinput/tar.gz/$VINPUT_REV
 VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
 VOICE_PACKAGES=(
-    clang mold ninja-build dpkg-dev debhelper fakeroot gettext
+    build-essential clang mold ninja-build dpkg-dev debhelper fakeroot gettext
     libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
     qt6-base-dev qt6-tools-dev qt6-tools-dev-tools
 )
@@ -286,8 +286,12 @@ fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
 
  -- doubao-ime-linux <noreply@localhost>  $(date -R)
 EOF
-    (cd "$build" && dpkg-buildpackage -b -uc -us >/dev/null)
-    sudo apt-get install -y "$RUNTIME"/build/fcitx5-vinput-lite_*.deb
+    (cd "$build" && dpkg-buildpackage -b -uc -us >/dev/null) ||
+        die "could not build fcitx5-vinput-lite (see the messages above)"
+    local deb
+    deb=$(ls "$RUNTIME"/build/fcitx5-vinput-lite_*.deb 2>/dev/null) ||
+        die "fcitx5-vinput-lite was not packaged"
+    sudo apt-get install -y "$deb" || die "could not install fcitx5-vinput-lite"
     rm -rf "$build"
     find "$RUNTIME/build" -maxdepth 1 -name 'fcitx5-vinput-lite_*' -delete
 }
