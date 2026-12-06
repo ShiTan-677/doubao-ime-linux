@@ -367,6 +367,16 @@ class SettingsWindow(Adw.ApplicationWindow):
         card.add(row)
         return button
 
+    def dropdown_row(self, card, title, items, on_change):
+        """A row with a plain drop-down on the right. Adw.ComboRow's popover does
+        not open inside these cards, so the drop-down is a plain Gtk.DropDown."""
+        row = Adw.ActionRow(title=title)
+        drop = Gtk.DropDown(model=Gtk.StringList.new(items), valign=Gtk.Align.CENTER, width_request=150)
+        drop.connect("notify::selected", self.quiet(lambda d, _: on_change(d.get_selected())))
+        row.add_suffix(drop)
+        card.add(row)
+        return drop
+
     def keycap(self, text, on_click=None, tooltip=None):
         button = Gtk.Button(label=text, valign=Gtk.Align.CENTER, css_classes=["keycap"])
         if on_click:
@@ -402,8 +412,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         card = Card("输入方式")
         self.scheme_radio = {}
         first = None
-        self.scheme = Adw.ComboRow(model=Gtk.StringList.new(["小鹤双拼", "自然码双拼"]))
-        self.scheme.set_valign(Gtk.Align.CENTER)
+        self.scheme = Gtk.DropDown(model=Gtk.StringList.new(["小鹤双拼", "自然码双拼"]),
+                                   valign=Gtk.Align.CENTER, width_request=130)
         self.scheme.connect("notify::selected", self.quiet(
             lambda r, _: self.scheme_radio["Shuangpin"].get_active()
             and save(["Scheme"])(["小鹤双拼", "自然码双拼"][r.get_selected()])))
@@ -519,16 +529,13 @@ class SettingsWindow(Adw.ApplicationWindow):
             row.add_suffix(cap)
             self.voice_mode_group.add(row)
             self.trigger_caps.append(cap)
-        self.voice_mode = Adw.ComboRow(title="触发方式", model=Gtk.StringList.new([m[1] for m in TRIGGER_MODES]))
-        self.voice_mode.connect("notify::selected", self.quiet(
-            lambda r, _: self.save(VINPUT_URI, ["TriggerMode"], TRIGGER_MODES[r.get_selected()][0])))
-        self.voice_mode_group.add(self.voice_mode)
+        self.voice_mode = self.dropdown_row(self.voice_mode_group, "触发方式",
+                                            [m[1] for m in TRIGGER_MODES],
+                                            lambda i: self.save(VINPUT_URI, ["TriggerMode"], TRIGGER_MODES[i][0]))
         page.add(self.voice_mode_group)
 
         card = Card("麦克风选择")
-        self.mic = Adw.ComboRow(title="麦克风", model=Gtk.StringList.new(["自动检测"]))
-        self.mic.connect("notify::selected", self.quiet(lambda r, _: self.set_microphone(r.get_selected())))
-        card.add(self.mic)
+        self.mic = self.dropdown_row(card, "麦克风", ["自动检测"], self.set_microphone)
         page.add(card)
         self.mic_group = card
 
@@ -591,7 +598,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.font_size.set_draw_value(False)
         self.font_size.set_hexpand(True)
         self.font_size.set_size_request(220, -1)
-        self.font_size.connect("value-changed", self.quiet(lambda s: self.set_font_size(s.get_value_as_int())))
+        self.font_size.connect("value-changed", self.quiet(lambda s: self.set_font_size(int(round(s.get_value())))))
         scale.append(small)
         scale.append(self.font_size)
         scale.append(large)
