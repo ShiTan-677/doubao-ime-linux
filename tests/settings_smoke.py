@@ -136,6 +136,14 @@ def run():
     pump(0.5)
     fcitx = module.Fcitx()
 
+    # The 模糊拼音 and 表情和颜文字设置 rows open their own sheets.
+    for name, sheet in (("模糊拼音", window.fuzzy_sheet), ("表情和颜文字推荐", window.expression_sheet)):
+        sheet.present()
+        pump(0.3)
+        check(f"the {name} sheet opens", sheet.dialog is not None)
+        sheet.dialog.close()
+        pump(0.2)
+
     # A switch in the window changes Fcitx5's settings and the running engine.
     window.emoji.set_active(False)
     pump(1.0)

@@ -7,7 +7,9 @@ the candidate font are read from and written to Fcitx5 over D-Bus
 (org.fcitx.Fcitx.Controller1 GetConfig / SetConfig), the same settings the
 Fcitx5 configuration tool shows, so a change in either place shows in the
 other. Voice scenes and the microphone belong to fcitx5-vinput and go through
-its `vinput` command. The pages follow the original Windows settings program.
+its `vinput` command. The pages follow the original settings program: a
+sidebar of pages, cards whose title sits inside the card, and sub-settings in
+small sheets opened from a 设置 button.
 
 usage: doubao-ime-settings [--page=keyboard|voice|appearance|dictionary|about]
 """
@@ -44,31 +46,39 @@ CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".
 RESTORE = os.path.join(CONFIG, "restore-dict.tar.gz")
 PROJECT_URL = "https://github.com/ShiTan-677/doubao-ime-linux"
 
-# The accent color of the original settings program; everything else is native.
+# The accent color and card shape of the original settings program; widgets,
+# spacing and colors otherwise stay native.
 CSS = b"""
 @define-color accent_bg_color #4f84ff;
 @define-color accent_color #3d6fe6;
 @define-color accent_fg_color #ffffff;
 .app-title { font-weight: bold; }
+.page-title { font-size: 1.6em; font-weight: 800; }
+.card { background-color: @card_bg_color; border-radius: 14px; }
+.card-title { font-weight: bold; }
+.card-subtitle { font-size: 0.9em; }
+.keycap { background-color: alpha(currentColor, 0.09); border-radius: 7px; padding: 2px 12px; }
+.keycap:disabled { background-color: alpha(currentColor, 0.04); }
+.pill { background-color: alpha(currentColor, 0.09); border-radius: 999px; padding: 2px 14px; }
+.pill:disabled { background-color: alpha(currentColor, 0.04); }
+.large-a { font-size: 1.4em; }
 """
 
-SCHEMES = ["全拼", "小鹤双拼", "自然码双拼", "五笔86"]
-# Grouped the way the original fuzzy pinyin dialog groups them.
+# Grouped the way the original fuzzy pinyin sheet groups them.
 FUZZY = [
-    ("声母", [("Z_Zh", "z ↔ zh"), ("C_Ch", "c ↔ ch"), ("S_Sh", "s ↔ sh"), ("L_N", "l ↔ n"),
-              ("F_H", "f ↔ h"), ("R_L", "r ↔ l")]),
-    ("韵母", [("An_Ang", "an ↔ ang"), ("En_Eng", "en ↔ eng"), ("In_Ing", "in ↔ ing"),
-              ("Ian_Iang", "ian ↔ iang"), ("Uan_Uang", "uan ↔ uang"), ("Eng_Ong", "eng ↔ ong"),
-              ("Un_Ong", "un ↔ ong")]),
-    ("拼音音节", [("Hui_Fei", "hui ↔ fei"), ("Huang_Wang", "huang ↔ wang")]),
+    ("声母", [("Z_Zh", "z = zh"), ("C_Ch", "c = ch"), ("S_Sh", "s = sh"), ("L_N", "n = l"),
+              ("F_H", "h = f"), ("R_L", "r = l")]),
+    ("韵母", [("An_Ang", "an = ang"), ("En_Eng", "en = eng"), ("In_Ing", "in = ing"),
+              ("Ian_Iang", "ian = iang"), ("Uan_Uang", "uan = uang"), ("Eng_Ong", "eng = ong"),
+              ("Un_Ong", "un = ong")]),
+    ("拼音音节", [("Hui_Fei", "hui = fei"), ("Huang_Wang", "huang = wang")]),
 ]
-PAGE_KEYS = [("PageMinusEqual", "减号等号", "-  ="), ("PageBrackets", "左右中括号", "[  ]"),
-             ("PageCommaPeriod", "逗号句号", ",  .")]
-TRIGGER_MODES = [("Hold", "长按模式", "按住说话，松手结束"),
-                 ("Tap", "免按模式", "按一次开始说话，再按一次结束"),
-                 ("Both", "两种都用", "短按进入免按模式，按住则为长按模式")]
+# Option, title, the two keys it pages with (up, down), as the original shows them.
+PAGE_KEYS = [("PageMinusEqual", "减号等号", "-", "="), ("PageBrackets", "左右中括号", "[", "]"),
+             ("PageCommaPeriod", "逗号句号", ",", ".")]
+TRIGGER_MODES = [("Hold", "长按"), ("Tap", "免按"), ("Both", "两种都用")]
 KEY_NAMES = {"Alt_R": "右 Alt", "Alt_L": "左 Alt", "Control_R": "右 Ctrl", "Control_L": "左 Ctrl",
-             "Shift_R": "右 Shift", "Shift_L": "左 Shift", "Super_R": "右 Super", "Super_L": "左 Super",
+             "Shift_R": "右 Shift", "Shift_L": "左 Shift", "Super_R": "右 ⌘", "Super_L": "左 ⌘",
              "Control": "Ctrl", "space": "空格"}
 
 
@@ -162,31 +172,116 @@ def keys_label(keys):
     return "、".join("+".join(KEY_NAMES.get(p, p) for p in key.split("+")) for key in values) or "未设置"
 
 
+def first_key(keys):
+    """The first key of a Fcitx5 key list, as readable text."""
+    label = keys_label(keys)
+    return label.split("、")[0]
+
+
 def font_size(font):
     """Split a Pango font description such as "Sans 10" into family and size."""
     family, _, size = font.rpartition(" ")
     return (family, int(size)) if size.isdigit() and family else (font or "Sans", 10)
 
 
+class Card(Gtk.Box):
+    """A group of rows in one rounded card, with its title inside, as in the
+    original settings program."""
+
+    def __init__(self, title=None, subtitle=None, header_end=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
+        self.rows = []
+        if title or subtitle:
+            header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            header.set_margin_top(14)
+            header.set_margin_bottom(6)
+            header.set_margin_start(18)
+            header.set_margin_end(18)
+            label = Gtk.Label(label=title, xalign=0, css_classes=["card-title"])
+            header.append(label)
+            if subtitle:
+                note = Gtk.Label(label=subtitle, xalign=0, wrap=True, css_classes=["card-subtitle", "dim-label"])
+                header.append(note)
+            if header_end:
+                outer = Gtk.Box()
+                outer.append(header)
+                header.set_hexpand(True)
+                header_end.set_valign(Gtk.Align.CENTER)
+                header_end.set_margin_end(18)
+                outer.append(header_end)
+                self.append(outer)
+            else:
+                self.append(header)
+
+    def add(self, row):
+        if self.rows:
+            self.append(Gtk.Separator(margin_start=18, margin_end=18))
+        self.rows.append(row)
+        self.append(row)
+        return row
+
+
+class Page(Gtk.ScrolledWindow):
+    """A page: big title, then cards, centered and scrollable."""
+
+    def __init__(self, title):
+        super().__init__(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        clamp = Adw.Clamp(maximum_size=760, tightening_threshold=560)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.box.set_margin_top(18)
+        self.box.set_margin_bottom(28)
+        self.box.set_margin_start(18)
+        self.box.set_margin_end(18)
+        heading = Gtk.Label(label=title, xalign=0, css_classes=["page-title"])
+        self.box.append(heading)
+        clamp.set_child(self.box)
+        self.set_child(clamp)
+
+    def add(self, widget):
+        self.box.append(widget)
+        return widget
+
+
+def sheet(window, title, content, done):
+    """A small modal sheet, like the original sub-settings, with 完成 at the end."""
+    dialog = Adw.Window(transient_for=window, modal=True, title=title, default_width=520, default_height=600)
+    header = Adw.HeaderBar(show_start_title_buttons=False)
+    view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    view.append(header)
+    view.append(content)
+    footer = Gtk.Box(halign=Gtk.Align.END)
+    footer.set_margin_top(6)
+    footer.set_margin_bottom(14)
+    footer.set_margin_end(18)
+    button = Gtk.Button(label="完成", css_classes=["suggested-action"])
+    button.connect("clicked", lambda *_: dialog.close())
+    footer.append(button)
+    view.append(footer)
+    dialog.set_content(view)
+    dialog.present()
+    dialog.connect("close-request", lambda *_: done() or False)
+    return dialog
+
+
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="豆包输入法设置", default_width=880, default_height=660)
+        super().__init__(application=app, title="豆包输入法设置", default_width=920, default_height=720)
         self.fcitx = Fcitx()
         self.loading = False
         self.mic_names = []
         self.toasts = Adw.ToastOverlay()
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
-        sidebar = Gtk.StackSidebar(stack=self.stack, vexpand=True, width_request=180)
+        sidebar = Gtk.StackSidebar(stack=self.stack, vexpand=True, width_request=190)
+        sidebar.set_margin_top(6)
         side_header = Adw.HeaderBar(show_end_title_buttons=False)
         side_header.set_title_widget(Gtk.Label(label="豆包输入法", css_classes=["app-title"]))
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.append(side_header)
         side.append(sidebar)
 
-        self.title = Adw.WindowTitle()
         content_header = Adw.HeaderBar(show_start_title_buttons=False)
-        content_header.set_title_widget(self.title)
+        content_header.set_title_widget(Gtk.Box())
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(content_header)
         content.append(self.stack)
@@ -206,8 +301,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         for name, title, icon, build in pages:
             page = self.stack.add_titled(build(), name, title)
             page.set_icon_name(icon)
-        self.stack.connect("notify::visible-child", self.on_page_changed)
-        self.on_page_changed()
 
         # Show changes made elsewhere (the Fcitx5 tool, the vinput command)
         # whenever the window comes back to the front.
@@ -219,38 +312,53 @@ class SettingsWindow(Adw.ApplicationWindow):
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
 
-    def on_page_changed(self, *_):
-        child = self.stack.get_visible_child()
-        if child is not None:
-            self.title.set_title(self.stack.get_page(child).get_title())
-
     def quiet(self, handler):
         """Run handler for user changes only, not while showing loaded values."""
         return lambda *args: None if self.loading else handler(*args)
 
-    def switch_row(self, group, title, subtitle, on_change):
+    def switch_row(self, card, title, subtitle="", on_change=None, prefix=None):
         row = Adw.ActionRow(title=title, subtitle=subtitle)
         switch = Gtk.Switch(valign=Gtk.Align.CENTER)
-        switch.connect("notify::active", self.quiet(lambda s, _: on_change(s.get_active())))
+        if on_change:
+            switch.connect("notify::active", self.quiet(lambda s, _: on_change(s.get_active())))
         row.add_suffix(switch)
         row.set_activatable_widget(switch)
-        group.add(row)
+        if prefix:
+            row.add_prefix(prefix)
+        card.add(row)
         return switch
 
-    def value_row(self, group, title, subtitle=""):
+    def value_row(self, card, title, subtitle=""):
         row = Adw.ActionRow(title=title, subtitle=subtitle)
         label = Gtk.Label(css_classes=["dim-label"], ellipsize=3, max_width_chars=40)
         row.add_suffix(label)
-        group.add(row)
+        card.add(row)
         return label
 
-    def button_row(self, group, title, subtitle, label, on_click, css=()):
+    def button_row(self, card, title, subtitle, label, on_click, css=()):
         row = Adw.ActionRow(title=title, subtitle=subtitle)
         button = Gtk.Button(label=label, valign=Gtk.Align.CENTER, css_classes=list(css))
         button.connect("clicked", lambda *_: on_click())
         row.add_suffix(button)
-        group.add(row)
+        card.add(row)
         return row
+
+    def pill_row(self, card, title, subtitle, on_open):
+        """A row whose 设置 pill opens a sheet, like the original."""
+        row = Adw.ActionRow(title=title, subtitle=subtitle)
+        button = Gtk.Button(label="设置", valign=Gtk.Align.CENTER, css_classes=["pill"])
+        button.connect("clicked", lambda *_: on_open())
+        row.add_suffix(button)
+        card.add(row)
+        return button
+
+    def keycap(self, text, on_click=None, tooltip=None):
+        button = Gtk.Button(label=text, valign=Gtk.Align.CENTER, css_classes=["keycap"])
+        if on_click:
+            button.connect("clicked", lambda *_: on_click())
+        if tooltip:
+            button.set_tooltip_text(tooltip)
+        return button
 
     def save(self, uri, path, value):
         try:
@@ -268,107 +376,175 @@ class SettingsWindow(Adw.ApplicationWindow):
     # 键盘输入 --------------------------------------------------------------
 
     def keyboard_page(self):
-        page = Adw.PreferencesPage()
-        self.doubao_missing = Adw.PreferencesGroup(
-            description="没有连上 Fcitx5 里的豆包拼音。请确认 Fcitx5 正在运行、豆包拼音已经安装，然后重新打开本窗口。")
+        page = Page("键盘输入")
+        self.doubao_missing = Gtk.Label(wrap=True, xalign=0, visible=False, css_classes=["error"])
+        self.doubao_missing.set_label("没有连上 Fcitx5 里的豆包拼音。请确认 Fcitx5 正在运行、"
+                                      "豆包拼音已经安装，然后重新打开本窗口。")
         page.add(self.doubao_missing)
-        self.doubao_groups = []
+        self.doubao_cards = []
         save = lambda path: lambda value: self.save(DOUBAO_URI, path, value)  # noqa: E731
 
-        group = Adw.PreferencesGroup(title="输入方式")
-        self.scheme = Adw.ComboRow(title="输入方案", model=Gtk.StringList.new(SCHEMES))
-        self.scheme.connect("notify::selected", self.quiet(lambda r, _: save(["Scheme"])(SCHEMES[r.get_selected()])))
-        group.add(self.scheme)
-        self.doubao_groups.append(group)
+        card = Card("输入方式")
+        self.scheme_radio = {}
+        first = None
+        self.scheme = Adw.ComboRow(model=Gtk.StringList.new(["小鹤双拼", "自然码双拼"]))
+        self.scheme.set_valign(Gtk.Align.CENTER)
+        self.scheme.connect("notify::selected", self.quiet(
+            lambda r, _: self.scheme_radio["Shuangpin"].get_active()
+            and save(["Scheme"])(["小鹤双拼", "自然码双拼"][r.get_selected()])))
+        for kind, title in (("Pinyin", "拼音输入"), ("Shuangpin", "双拼输入"), ("Wubi", "五笔输入")):
+            check = Gtk.CheckButton(valign=Gtk.Align.CENTER, group=first)
+            first = first or check
+            row = Adw.ActionRow(title=title)
+            row.add_prefix(check)
+            check.connect("toggled", self.quiet(lambda c, k=kind: c.get_active() and self.set_scheme(k)))
+            row.set_activatable_widget(check)
+            if kind == "Shuangpin":
+                row.add_suffix(self.scheme)
+            elif kind == "Wubi":
+                row.add_suffix(Gtk.Label(label="86 五笔", css_classes=["dim-label"]))
+            card.add(row)
+            self.scheme_radio[kind] = check
+        page.add(card)
+        self.doubao_cards.append(card)
 
-        group = Adw.PreferencesGroup(title="默认输入状态")
-        self.traditional = self.switch_row(group, "默认输入繁体", "切换后引擎会重启，约 2 秒",
+        card = Card("默认输入状态")
+        self.traditional = self.switch_row(card, "默认输入繁体", "切换后引擎会重启，约 2 秒",
                                            lambda on: save(["Traditional"])(str(on)))
-        self.doubao_groups.append(group)
+        page.add(card)
+        self.doubao_cards.append(card)
 
-        group = Adw.PreferencesGroup(title="候选翻页快捷键")
+        card = Card("候选翻页快捷键", header_end=self.column_header("上翻", "下翻"))
         self.page_keys = {}
-        for name, title, keys in PAGE_KEYS:
-            self.page_keys[name] = self.switch_row(group, title, keys, lambda on, n=name: save([n])(str(on)))
-        self.doubao_groups.append(group)
+        for name, title, up, down in PAGE_KEYS:
+            row = Adw.ActionRow(title=title)
+            check = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+            check.connect("toggled", self.quiet(lambda c, n=name: save([n])(str(c.get_active()))))
+            row.add_prefix(check)
+            row.set_activatable_widget(check)
+            keys = Gtk.Box(spacing=10)
+            keys.append(self.keycap(up))
+            keys.append(self.keycap(down))
+            row.add_suffix(keys)
+            card.add(row)
+            self.page_keys[name] = check
+        page.add(card)
+        self.doubao_cards.append(card)
 
-        group = Adw.PreferencesGroup(title="模糊拼音")
-        self.fuzzy_enabled = self.switch_row(group, "启用模糊拼音", "", lambda on: save(["Fuzzy", "Enabled"])(str(on)))
+        card = Card()
+        self.fuzzy_summary = self.pill_row(card, "模糊拼音", "声母、韵母和拼音音节的模糊匹配",
+                                           lambda: self.fuzzy_sheet.present())
+        self.expression_summary = self.pill_row(card, "表情和颜文字推荐", "输入时给出 Emoji 和颜文字候选",
+                                                lambda: self.expression_sheet.present())
+        page.add(card)
+        self.doubao_cards.append(card)
+
+        card = Card()
+        self.smart_fuzzy = self.switch_row(card, "启用智能纠错", "自动纠正常见的音近输入",
+                                           lambda on: save(["SmartFuzzy"])(str(on)))
+        page.add(card)
+        self.doubao_cards.append(card)
+
+        self.fuzzy_sheet = Sheet(self, "模糊拼音", self.build_fuzzy_sheet(save))
+        self.expression_sheet = Sheet(self, "表情和颜文字推荐", self.build_expression_sheet(save))
+        return page
+
+    @staticmethod
+    def column_header(up, down):
+        box = Gtk.Box(spacing=10)
+        for text in (up, down):
+            label = Gtk.Label(label=text, css_classes=["dim-label"], width_chars=2)
+            box.append(label)
+        return box
+
+    def build_fuzzy_sheet(self, save):
+        content = Page("模糊拼音")
+        card = Card()
+        self.fuzzy_enabled = self.switch_row(card, "模糊拼音", "", lambda on: save(["Fuzzy", "Enabled"])(str(on)))
+        content.add(card)
         self.fuzzy = {}
         self.fuzzy_sections = []
         for section, pairs in FUZZY:
-            expander = Adw.ExpanderRow(title=section)
+            card = Card(section)
             for name, label in pairs:
                 row = Adw.ActionRow(title=label)
                 check = Gtk.CheckButton(valign=Gtk.Align.CENTER)
                 check.connect("toggled", self.quiet(lambda c, n=name: save(["Fuzzy", n])(str(c.get_active()))))
                 row.add_prefix(check)
                 row.set_activatable_widget(check)
-                expander.add_row(row)
+                card.add(row)
                 self.fuzzy[name] = check
-            group.add(expander)
-            self.fuzzy_sections.append(expander)
-        self.smart_fuzzy = self.switch_row(group, "智能模糊音", "自动纠正常见的音近输入",
-                                           lambda on: save(["SmartFuzzy"])(str(on)))
-        self.doubao_groups.append(group)
+            content.add(card)
+            self.fuzzy_sections.append(card)
+        return content
 
-        group = Adw.PreferencesGroup(title="表情和颜文字推荐")
-        self.emoji = self.switch_row(group, "Emoji 推荐", "例如输入 haha 时推荐 😃", lambda on: save(["Emoji"])(str(on)))
-        self.kaomoji = self.switch_row(group, "颜文字推荐", "例如输入 woaini 时推荐颜文字",
+    def build_expression_sheet(self, save):
+        content = Page("表情和颜文字推荐")
+        card = Card()
+        self.emoji = self.switch_row(card, "Emoji 推荐", "例如输入 haha 时推荐 😃",
+                                     lambda on: save(["Emoji"])(str(on)))
+        self.kaomoji = self.switch_row(card, "颜文字推荐", "例如输入 woaini 时推荐颜文字",
                                        lambda on: save(["Kaomoji"])(str(on)))
-        self.doubao_groups.append(group)
-
-        for group in self.doubao_groups:
-            page.add(group)
-        return page
+        content.add(card)
+        return content
 
     # 语音输入 --------------------------------------------------------------
 
     def voice_page(self):
-        page = Adw.PreferencesPage()
-        self.vinput_missing = Adw.PreferencesGroup(
-            description="语音输入由 fcitx5-vinput 提供，没有找到它。请按项目说明安装后重新打开本窗口。")
+        page = Page("语音输入")
+        self.vinput_missing = Gtk.Label(wrap=True, xalign=0, visible=False, css_classes=["error"])
+        self.vinput_missing.set_label("语音输入由 fcitx5-vinput 提供，没有找到它。请按项目说明安装后重新打开本窗口。")
         page.add(self.vinput_missing)
 
-        self.voice_mode_group = Adw.PreferencesGroup(title="语音输入模式")
-        self.voice_mode = {}
-        first = None
-        for value, title, subtitle in TRIGGER_MODES:
+        self.voice_mode_group = Card("语音输入模式")
+        self.trigger_caps = []
+        for title, subtitle in (("长按模式", "按住说话，松手结束"), ("免按模式", "按一次开始说话，再按一次结束")):
             row = Adw.ActionRow(title=title, subtitle=subtitle)
-            check = Gtk.CheckButton(valign=Gtk.Align.CENTER, group=first)
-            first = first or check
-            check.connect("toggled", self.quiet(
-                lambda c, v=value: c.get_active() and self.save(VINPUT_URI, ["TriggerMode"], v)))
-            row.add_prefix(check)
-            row.set_activatable_widget(check)
+            cap = self.keycap("未设置", lambda: self.open_fcitx(VINPUT_URI), "点击可更改快捷键")
+            row.add_suffix(cap)
             self.voice_mode_group.add(row)
-            self.voice_mode[value] = check
+            self.trigger_caps.append(cap)
+        self.voice_mode = Adw.ComboRow(title="触发方式", model=Gtk.StringList.new([m[1] for m in TRIGGER_MODES]))
+        self.voice_mode.connect("notify::selected", self.quiet(
+            lambda r, _: self.save(VINPUT_URI, ["TriggerMode"], TRIGGER_MODES[r.get_selected()][0])))
+        self.voice_mode_group.add(self.voice_mode)
         page.add(self.voice_mode_group)
 
-        self.voice_keys_group = Adw.PreferencesGroup(title="快捷键", description="在 Fcitx5 的语音设置页里录入新的按键")
-        edit = Gtk.Button(label="修改快捷键", valign=Gtk.Align.CENTER, css_classes=["flat"])
-        edit.connect("clicked", lambda *_: self.open_fcitx(VINPUT_URI))
-        self.voice_keys_group.set_header_suffix(edit)
-        self.trigger_keys = self.value_row(self.voice_keys_group, "语音输入")
-        self.command_keys = self.value_row(self.voice_keys_group, "语音命令", "说出要求，修改选中的文字")
-        self.menu_keys = self.value_row(self.voice_keys_group, "命令面板", "切换场景、识别服务等")
-        page.add(self.voice_keys_group)
-
-        self.mic_group = Adw.PreferencesGroup(title="麦克风选择")
+        card = Card("麦克风选择")
         self.mic = Adw.ComboRow(title="麦克风", model=Gtk.StringList.new(["自动检测"]))
         self.mic.connect("notify::selected", self.quiet(lambda r, _: self.set_microphone(r.get_selected())))
-        self.mic_group.add(self.mic)
-        page.add(self.mic_group)
+        card.add(self.mic)
+        page.add(card)
+        self.mic_group = card
 
-        self.organize_group = Adw.PreferencesGroup(title="智能文字整理")
-        self.organize = self.switch_row(self.organize_group, "智能文字整理",
-                                        "语音输入后，由豆包自动排版、纠错、润色", self.set_organize)
-        page.add(self.organize_group)
+        card = Card()
+        self.organize = self.switch_row(card, "智能文字整理", "语音输入后，由豆包自动排版、纠错、润色",
+                                        self.set_organize)
+        page.add(card)
+        self.organize_group = card
 
-        group = Adw.PreferencesGroup()
-        self.button_row(group, "更多语音设置", "识别服务、模型等，由 fcitx5-vinput 提供", "打开", self.open_vinput_gui)
-        page.add(group)
+        self.voice_keys_group = Card()
+        for title, subtitle, attr in (("语音输入", "", "trigger_keys"), ("语音命令", "说出要求，修改选中的文字", "command_keys"),
+                                      ("命令面板", "切换场景、识别服务等", "menu_keys")):
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            label = Gtk.Label(css_classes=["dim-label"], ellipsize=3, max_width_chars=30)
+            row.add_suffix(label)
+            self.voice_keys_group.add(row)
+            setattr(self, attr, label)
+        page.add(self.voice_keys_group)
+
+        card = Card()
+        self.button_row(card, "更多语音设置", "识别服务、模型等，由 fcitx5-vinput 提供", "打开", self.open_vinput_gui)
+        page.add(card)
         return page
+
+    def set_scheme(self, kind):
+        if kind == "Wubi":
+            self.save(DOUBAO_URI, ["Scheme"], "五笔86")
+        elif kind == "Shuangpin":
+            self.save(DOUBAO_URI, ["Scheme"], ["小鹤双拼", "自然码双拼"][self.scheme.get_selected()])
+        else:
+            self.save(DOUBAO_URI, ["Scheme"], "全拼")
 
     def set_microphone(self, index):
         device = "default" if index == 0 else self.mic_names[index - 1]
@@ -390,21 +566,29 @@ class SettingsWindow(Adw.ApplicationWindow):
     # 外观 ----------------------------------------------------------------
 
     def appearance_page(self):
-        page = Adw.PreferencesPage()
-        self.candidate_group = Adw.PreferencesGroup(title="候选框", description="候选框由 Fcitx5 的经典用户界面绘制")
+        page = Page("外观")
+        self.candidate_group = Card("候选框")
         row = Adw.ActionRow(title="候选字大小")
-        self.font_size = Gtk.SpinButton.new_with_range(8, 32, 1)
-        self.font_size.set_valign(Gtk.Align.CENTER)
+        scale = Gtk.Box(spacing=10)
+        small = Gtk.Label(label="A", css_classes=["dim-label"])
+        large = Gtk.Label(label="A", css_classes=["dim-label", "large-a"])
+        self.font_size = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 8, 32, 1)
+        self.font_size.set_draw_value(False)
+        self.font_size.set_hexpand(True)
+        self.font_size.set_size_request(220, -1)
         self.font_size.connect("value-changed", self.quiet(lambda s: self.set_font_size(s.get_value_as_int())))
-        row.add_suffix(self.font_size)
+        scale.append(small)
+        scale.append(self.font_size)
+        scale.append(large)
+        row.add_suffix(scale)
         self.candidate_group.add(row)
         self.button_row(self.candidate_group, "更多候选框设置", "字体、主题、竖排等", "打开",
                         lambda: self.open_fcitx(CLASSICUI_URI))
         page.add(self.candidate_group)
 
-        group = Adw.PreferencesGroup(title="主题模式")
-        self.value_row(group, "本窗口", "跟随系统的浅色、深色设置")
-        page.add(group)
+        card = Card("主题模式")
+        self.value_row(card, "跟随系统", "本窗口和候选框跟随系统的浅色、深色设置")
+        page.add(card)
         return page
 
     def set_font_size(self, size):
@@ -415,18 +599,17 @@ class SettingsWindow(Adw.ApplicationWindow):
     # 用户词库 --------------------------------------------------------------
 
     def dictionary_page(self):
-        page = Adw.PreferencesPage()
-        group = Adw.PreferencesGroup(
-            title="学到的词", description="引擎每选词 50 次自动保存一次学到的词频。词库只在本机，不会上传。")
-        self.dict_saved = self.value_row(group, "最近保存")
-        self.button_row(group, "词库位置", "在原厂引擎的数据目录里", "打开文件夹", self.open_dict_folder)
-        page.add(group)
+        page = Page("用户词库")
+        card = Card("学到的词")
+        self.dict_saved = self.value_row(card, "最近保存", "引擎每选词 50 次自动保存一次词频，词库只在本机")
+        self.button_row(card, "词库位置", "在原厂引擎的数据目录里", "打开文件夹", self.open_dict_folder)
+        page.add(card)
 
-        group = Adw.PreferencesGroup(title="备份")
-        self.button_row(group, "备份词库", "保存到 ~/.local/share/doubao-ime-linux/backups", "备份", self.backup)
-        self.button_row(group, "从备份恢复", "恢复前会先自动备份当前词库，引擎随后重启", "选择备份…",
+        card = Card("备份")
+        self.button_row(card, "备份词库", "保存到 ~/.local/share/doubao-ime-linux/backups", "备份", self.backup)
+        self.button_row(card, "从备份恢复", "恢复前会先自动备份当前词库，引擎随后重启", "选择备份…",
                         self.choose_restore)
-        page.add(group)
+        page.add(card)
         return page
 
     def open_dict_folder(self):
@@ -482,15 +665,14 @@ class SettingsWindow(Adw.ApplicationWindow):
     # 关于 ----------------------------------------------------------------
 
     def about_page(self):
-        page = Adw.PreferencesPage()
-        group = Adw.PreferencesGroup(
-            title="豆包输入法 Linux 版",
-            description="非官方项目，与字节跳动无关。拼音由原厂 Windows 引擎在本机的离线沙箱中运行，"
-                        "语音和豆包整理由 fcitx5-vinput 提供。")
-        self.value_row(group, "版本").set_label(self.version())
-        self.button_row(group, "项目主页", "说明、反馈问题", "打开",
+        page = Page("关于")
+        card = Card("豆包输入法 Linux 版",
+                    subtitle="非官方项目，与字节跳动无关。拼音由原厂 Windows 引擎在本机的离线沙箱中运行，"
+                             "语音和豆包整理由 fcitx5-vinput 提供。")
+        self.value_row(card, "版本").set_label(self.version())
+        self.button_row(card, "项目主页", "说明、反馈问题", "打开",
                         lambda: Gtk.show_uri(self, PROJECT_URL, Gdk.CURRENT_TIME))
-        page.add(group)
+        page.add(card)
         return page
 
     @staticmethod
@@ -517,13 +699,16 @@ class SettingsWindow(Adw.ApplicationWindow):
     def load_doubao(self):
         values = self.fcitx.get(DOUBAO_URI)
         self.doubao_missing.set_visible(values is None)
-        for group in self.doubao_groups:
-            group.set_sensitive(values is not None)
+        for card in self.doubao_cards:
+            card.set_sensitive(values is not None)
         if values is None:
             return
         flag = lambda key, default: values.get(key, default) == "True"  # noqa: E731
-        scheme = values.get("Scheme", SCHEMES[0])
-        self.scheme.set_selected(SCHEMES.index(scheme) if scheme in SCHEMES else 0)
+        scheme = values.get("Scheme", "全拼")
+        self.scheme.set_selected(1 if scheme == "自然码双拼" else 0)
+        self.scheme_radio["Shuangpin"].set_active(scheme in ("小鹤双拼", "自然码双拼"))
+        self.scheme_radio["Wubi"].set_active(scheme == "五笔86")
+        self.scheme_radio["Pinyin"].set_active(scheme == "全拼")
         self.traditional.set_active(flag("Traditional", "False"))
         for name, switch in self.page_keys.items():
             switch.set_active(flag(name, "True"))
@@ -531,8 +716,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.fuzzy_enabled.set_active(fuzzy.get("Enabled") == "True")
         for name, check in self.fuzzy.items():
             check.set_active(fuzzy.get(name) == "True")
-        for expander in self.fuzzy_sections:
-            expander.set_sensitive(fuzzy.get("Enabled") == "True")
+        for section in self.fuzzy_sections:
+            section.set_sensitive(fuzzy.get("Enabled") == "True")
         self.smart_fuzzy.set_active(flag("SmartFuzzy", "True"))
         self.emoji.set_active(flag("Emoji", "True"))
         self.kaomoji.set_active(flag("Kaomoji", "True"))
@@ -542,12 +727,14 @@ class SettingsWindow(Adw.ApplicationWindow):
         scenes = vinput("scene", "list")
         devices = vinput("device", "list")
         self.vinput_missing.set_visible(values is None and scenes is None)
-        for group in (self.voice_mode_group, self.voice_keys_group):
-            group.set_sensitive(values is not None)
+        for card in (self.voice_mode_group, self.voice_keys_group):
+            card.set_sensitive(values is not None)
         if values is not None:
             mode = values.get("TriggerMode", "Both")
-            if mode in self.voice_mode:
-                self.voice_mode[mode].set_active(True)
+            self.voice_mode.set_selected(next((i for i, m in enumerate(TRIGGER_MODES) if m[0] == mode), 2))
+            label = first_key(values.get("TriggerKey"))
+            for cap in self.trigger_caps:
+                cap.set_label(label)
             self.trigger_keys.set_label(keys_label(values.get("TriggerKey")))
             self.command_keys.set_label(keys_label(values.get("CommandKeys")))
             self.menu_keys.set_label(keys_label(values.get("MenuKey")))
@@ -570,6 +757,22 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.candidate_group.set_sensitive(values is not None)
         if values is not None:
             self.font_size.set_value(font_size(values.get("Font", "Sans 10"))[1])
+
+
+class Sheet:
+    """A sub-settings sheet, created on first use and kept for reuse."""
+
+    def __init__(self, window, title, page):
+        self.window = window
+        self.title = title
+        self.page = page
+        self.dialog = None
+
+    def present(self):
+        if self.dialog is None:
+            self.dialog = sheet(self.window, self.title, self.page, lambda: None)
+        else:
+            self.dialog.present()
 
 
 class SettingsApp(Adw.Application):
