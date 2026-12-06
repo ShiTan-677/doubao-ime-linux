@@ -245,12 +245,11 @@ class Page(Gtk.ScrolledWindow):
 def sheet(window, title, content):
     """A small modal sheet, like the original sub-settings, with 完成 at the end.
 
-    Closing destroys the window but keeps the page, so the next time the sheet
-    opens it gets a fresh window: a hidden modal window otherwise keeps its
-    grab, and the window underneath stays unresponsive.
+    The window is kept and hidden on close. Modal state is turned off before
+    hiding, otherwise the hidden window keeps its grab and the window
+    underneath stays unresponsive.
     """
     dialog = Adw.Window(transient_for=window, modal=True, title=title, default_width=520, default_height=600)
-    dialog.set_hide_on_close(False)
     header = Adw.HeaderBar(show_start_title_buttons=False)
     view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     view.append(header)
@@ -266,8 +265,8 @@ def sheet(window, title, content):
     dialog.set_content(view)
 
     def close(*_):
-        view.remove(content)
-        dialog.destroy()
+        dialog.set_modal(False)
+        dialog.hide()
         return True
 
     dialog.connect("close-request", close)
@@ -776,7 +775,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
 
 class Sheet:
-    """A sub-settings sheet: its page is kept, its window is made fresh."""
+    """A sub-settings sheet: one window, hidden when closed and shown again."""
 
     def __init__(self, window, title, page):
         self.window = window
@@ -787,8 +786,8 @@ class Sheet:
     def present(self):
         if self.dialog is None:
             self.dialog = sheet(self.window, self.title, self.page)
-            self.dialog.connect("destroy", lambda *_: setattr(self, "dialog", None))
         else:
+            self.dialog.set_modal(True)
             self.dialog.present()
 
 
