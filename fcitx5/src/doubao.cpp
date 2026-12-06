@@ -183,7 +183,7 @@ DoubaoEngine::DoubaoEngine(fcitx::Instance *instance) : instance_(instance) {
     fcitx::readAsIni(config_, kConfigFile);
     writeEngineSettings();
     startedTraditional_ = *config_.traditional;
-    settingsAction_.setShortText("设置");
+    settingsAction_.setShortText("豆包输入法设置");
     settingsAction_.setLongText("打开豆包输入法设置");
     settingsAction_.setIcon("preferences-system");
     settingsAction_.connect<fcitx::SimpleAction::Activated>(

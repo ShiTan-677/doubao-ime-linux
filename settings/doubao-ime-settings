@@ -320,10 +320,6 @@ class SettingsWindow(Adw.ApplicationWindow):
 
         for group in self.doubao_groups:
             page.add(group)
-        group = Adw.PreferencesGroup()
-        self.button_row(group, "在 Fcitx5 设置中查看", "两边是同一份设置，改动互相可见", "打开",
-                        lambda: self.open_fcitx(DOUBAO_URI))
-        page.add(group)
         return page
 
     # 语音输入 --------------------------------------------------------------

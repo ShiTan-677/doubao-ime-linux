@@ -127,6 +127,7 @@ def run():
     external = options.get("SettingsWindow")
     check("the Fcitx5 page offers the settings window", bool(external) and external[1] == "External",
           str(external and external[4]))
+    check("the Fcitx5 page shows nothing else", set(options) == {"SettingsWindow"}, str(sorted(options)))
 
     module = load_window_module()
     app = Adw.Application(application_id="io.github.shitan677.DoubaoImeSettings.Test")
