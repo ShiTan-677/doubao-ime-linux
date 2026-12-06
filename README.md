@@ -47,21 +47,30 @@ cd doubao-ime-linux
 ./install.sh
 ```
 
+默认会连**语音输入和 AI 整理**一起装好。语音是豆包输入法最关键的一部分，第一次装建议就用这条命令。只要拼音、不装语音也可以：
+
+```bash
+./install.sh --no-voice
+```
+
+两者只在构建语音组件上不同：语音要多装一批 Qt6 等构建依赖（几百 MB），多等三到五分钟；不影响拼音和设置窗口。装完想补上语音，运行 `./install.sh --with-voice` 即可；机器上已经装着 fcitx5-vinput 时脚本会跳过，不会覆盖你自己编的版本。
+
 脚本会：
 
 1. 用 apt 安装构建依赖（需要 sudo）；
 2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.1.1.12 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
    Ubuntu 24.04 起系统默认限制普通程序使用用户命名空间，脚本会安装一条 AppArmor 规则，只允许引擎宿主为沙箱使用它；
-4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表；
-5. 在 GNOME 桌面里把输入法指向 Fcitx5：写入 `~/.config/environment.d/90-input-method.conf`，在 `~/.profile` 里为 Wayland 会话导出同样几个变量，并把 Fcitx5 的 autostart 复制到 `~/.config/autostart/`。只补缺失的部分，改动前留备份，已配置好则不改动。
+4. 编译并安装语音组件 `fcitx5-vinput-lite`（上游 main 的固定提交，`--no-voice` 时跳过）；
+5. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表；
+6. 在 GNOME 桌面里把输入法指向 Fcitx5：写入 `~/.config/environment.d/90-input-method.conf`，在 `~/.profile` 里为 Wayland 会话导出同样几个变量，并把 Fcitx5 的 autostart 复制到 `~/.config/autostart/`。只补缺失的部分，改动前留备份，已配置好则不改动。
 
-约占 2 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
+约占 2 GB 磁盘（语音的构建依赖再多几百 MB），首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
 
 之后按 Ctrl+空格切到“豆包拼音”。设置在“豆包输入法设置”里修改：可以从应用列表打开，也可以点输入法菜单里的“豆包输入法设置”，或 Fcitx5 配置（`fcitx5-configtool`）里“豆包拼音”页的“打开豆包输入法设置…”。装完注销再登录一次，整个会话才会都用 Fcitx5；只想重新处理桌面设置可单独运行 `./install.sh --desktop-setup`，还原用 `./install.sh --desktop-setup --revert`（`--uninstall` 也会还原）。其他桌面环境不会被改动，细节见 [docs/engine.md](docs/engine.md#桌面环境)。
 
 更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
-卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删；设置窗口做的词库备份在 `~/.local/share/doubao-ime-linux/backups`，同样会被删除）。
+卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删；设置窗口做的词库备份在 `~/.local/share/doubao-ime-linux/backups`，同样会被删除）。语音组件 `fcitx5-vinput-lite` 会保留，它也能独立使用；不需要时运行 `sudo apt-get remove fcitx5-vinput-lite`。
 
 ## 开发
 
@@ -77,7 +86,9 @@ cmake --build fcitx5/build
 
 ## 语音
 
-语音和 AI 整理使用 fcitx5-vinput（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景）。兼容补丁已合入上游（[fcitx5-vinput#804](https://github.com/fcitx5-vinput/fcitx5-vinput/pull/804)），下一个正式版本（v2.4.2 之后）起包含；在那之前，Ubuntu 22.04 仍需从上游 main 源码构建。
+语音和 AI 整理由 fcitx5-vinput 提供（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景），`install.sh` 默认就会装好。装的是 Lite 版：纯云端识别，不带本地模型，和豆包语音的用法一致。
+
+它由脚本从上游 main 的固定提交编译，因为最新正式版 v2.4.2 还不包含 22.04 需要的数字选词兼容补丁（[#804](https://github.com/fcitx5-vinput/fcitx5-vinput/pull/804)）。上游发版后这里会换回正式版本，见 [TODO](TODO.md)。
 
 ## 历史
 

@@ -33,6 +33,11 @@ jobs:
       - name: Run install.sh
         run: ./install.sh --yes --no-activate
 
+      - name: Voice input is installed
+        run: |
+          dpkg -s fcitx5-vinput-lite
+          test -n "$(find /usr/lib -name 'fcitx5-vinput.so' -print -quit)"
+
       - name: Type through the engine host
         run: python3 tests/engine_smoke.py
 

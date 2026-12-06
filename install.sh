@@ -40,6 +40,19 @@ INNOEXTRACT_REV=376a13e7c41cc5528b6088d0dd16ec1b323a8d37
 INNOEXTRACT_URL=https://codeload.github.com/dscho/innoextract/tar.gz/$INNOEXTRACT_REV
 INNOEXTRACT_SHA256=d780adf8d9111b61100adbe7f136f2eb94af889e3add0123a51560134516588d
 
+# fcitx5-vinput: the latest release (v2.4.2) predates the fix that makes digit
+# selection work on Fcitx5 older than 5.0.20, and Ubuntu 22.04 ships 5.0.14. The
+# Lite build (cloud ASR only, no local models) is therefore compiled from this
+# commit of upstream main and packaged with the upstream debian-lite files.
+VINPUT_REV=66a4ac2f631889a1700b5af03e42a71be6852fbe
+VINPUT_URL=https://codeload.github.com/fcitx5-vinput/fcitx5-vinput/tar.gz/$VINPUT_REV
+VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
+VOICE_PACKAGES=(
+    clang mold ninja-build dpkg-dev debhelper fakeroot gettext
+    libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
+    qt6-base-dev qt6-tools-dev qt6-tools-dev-tools
+)
+
 APT_PACKAGES=(
     bubblewrap xvfb curl ca-certificates python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
     cmake g++ pkg-config extra-cmake-modules gcc-mingw-w64-x86-64-posix
@@ -51,11 +64,14 @@ APT_PACKAGES=(
 ASSUME_YES=0
 ACTIVATE=1
 DESKTOP_REVERT=0
+VOICE=
 MODE=install
 for arg in "$@"; do
     case "$arg" in
     --yes | -y) ASSUME_YES=1 ;;
     --no-activate) ACTIVATE=0 ;;
+    --with-voice) VOICE=1 ;;
+    --no-voice) VOICE=0 ;;
     --uninstall) MODE=uninstall ;;
     --purge) MODE=purge ;;
     --desktop-setup) MODE=desktop ;;
@@ -64,6 +80,18 @@ for arg in "$@"; do
     *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
+
+# Voice input is the reason most people want this IME, so it is installed unless
+# the user opts out; building it from source is slow but never fatal.
+if [ -z "$VOICE" ]; then
+    if [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
+        VOICE=1
+    else
+        answer=
+        read -r -p "Also install 语音输入 and AI 整理 (recommended, a few hundred MB and 3-5 minutes more)? [Y/n] " answer || true
+        if [[ -z "$answer" || "$answer" =~ ^[Yy] ]]; then VOICE=1; else VOICE=0; fi
+    fi
+fi
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -114,6 +142,10 @@ uninstall() {
         sudo rm -f "$APPARMOR_PROFILE"
     fi
     rm -rf "$RUNTIME" "$CONFIG_DIR/engine.env"
+    if dpkg -s fcitx5-vinput >/dev/null 2>&1 || dpkg -s fcitx5-vinput-lite >/dev/null 2>&1; then
+        echo "语音输入 (fcitx5-vinput) stays installed: it works on its own."
+        echo "Remove it with: sudo apt-get remove fcitx5-vinput-lite"
+    fi
     if [ "$MODE" = purge ]; then
         rm -rf "$DATA"
         echo "Removed all data, including the learned user dictionary."
@@ -135,12 +167,15 @@ check_system() {
 
 confirm() {
     [ "$ASSUME_YES" = 1 ] && return
+    local voice_note=""
+    [ "$VOICE" = 1 ] && voice_note="
+  - build and install 语音输入 (fcitx5-vinput-lite from upstream main, a few minutes)"
     cat <<EOF
 This will:
   - install build dependencies with apt (sudo): ${APT_PACKAGES[*]}
   - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 450 MB),
     verify them and unpack them into $RUNTIME
-  - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)
+  - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)$voice_note
   - point a GNOME session at Fcitx5 (environment.d, ~/.profile, autostart; backups kept)
   - write $CONFIG_DIR/engine.env
 EOF
@@ -229,7 +264,35 @@ build_plugin() {
     rm -rf "$RUNTIME/build"
 }
 
-# Ubuntu 24.04 and later let unprivileged programs create user namespaces,
+install_voice() {
+    if dpkg -s fcitx5-vinput >/dev/null 2>&1 || dpkg -s fcitx5-vinput-lite >/dev/null 2>&1; then
+        echo "fcitx5-vinput is already installed; leaving it as it is."
+        return 0
+    fi
+    local tarball=$RUNTIME/downloads/fcitx5-vinput-$VINPUT_REV.tar.gz
+    local build=$RUNTIME/build/fcitx5-vinput
+    step "Installing 语音输入 (fcitx5-vinput-lite)"
+    sudo apt-get install -y --no-install-recommends "${VOICE_PACKAGES[@]}"
+    fetch "$tarball" "$VINPUT_SHA256" "$VINPUT_URL"
+    rm -rf "$build" && mkdir -p "$build"
+    tar -xzf "$tarball" -C "$build" --strip-components=1
+    # Build with the packaging files upstream ships, adding the changelog that
+    # their release pipeline generates.
+    cp -r "$build/packaging/debian-lite" "$build/debian"
+    cat >"$build/debian/changelog" <<EOF
+fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
+
+  * Built from upstream commit $VINPUT_REV by doubao-ime-linux install.sh.
+
+ -- doubao-ime-linux <noreply@localhost>  $(date -R)
+EOF
+    (cd "$build" && dpkg-buildpackage -b -uc -us >/dev/null)
+    sudo apt-get install -y "$RUNTIME"/build/fcitx5-vinput-lite_*.deb
+    rm -rf "$build"
+    find "$RUNTIME/build" -maxdepth 1 -name 'fcitx5-vinput-lite_*' -delete
+}
+
+
 # which bubblewrap needs for the engine's sandbox, only under an AppArmor
 # profile that allows it. Allow exactly the engine host, otherwise unconfined.
 # Older AppArmor (Ubuntu 22.04) neither restricts this nor parses the profile.
@@ -508,8 +571,22 @@ install_wine
 build_innoextract
 unpack_engine
 build_plugin
+
+VOICE_OK=0
+if [ "$VOICE" = 1 ]; then
+    if ( install_voice ); then
+        VOICE_OK=1
+    else
+        echo "warning: 语音输入 could not be built; run ./install.sh --with-voice later to retry." >&2
+    fi
+fi
+
 allow_sandbox
 write_config
 activate
 setup_desktop
-step "Done. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run)."
+if [ "$VOICE_OK" = 1 ]; then
+    step "Done. 语音输入 is ready: right Alt starts and stops it, right Shift opens its menu. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run)."
+else
+    step "Done. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run). 语音输入 was not installed; ./install.sh --with-voice adds it."
+fi
