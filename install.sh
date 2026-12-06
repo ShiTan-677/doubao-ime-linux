@@ -48,7 +48,7 @@ VINPUT_REV=66a4ac2f631889a1700b5af03e42a71be6852fbe
 VINPUT_URL=https://codeload.github.com/fcitx5-vinput/fcitx5-vinput/tar.gz/$VINPUT_REV
 VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
 VOICE_PACKAGES=(
-    build-essential clang mold ninja-build dpkg-dev debhelper fakeroot gettext
+    build-essential clang lld mold ninja-build dpkg-dev debhelper fakeroot gettext
     libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
     qt6-base-dev qt6-tools-dev qt6-tools-dev-tools
 )
