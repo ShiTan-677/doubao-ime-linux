@@ -242,9 +242,15 @@ class Page(Gtk.ScrolledWindow):
         return widget
 
 
-def sheet(window, title, content, done):
-    """A small modal sheet, like the original sub-settings, with 完成 at the end."""
+def sheet(window, title, content):
+    """A small modal sheet, like the original sub-settings, with 完成 at the end.
+
+    Closing destroys the window but keeps the page, so the next time the sheet
+    opens it gets a fresh window: a hidden modal window otherwise keeps its
+    grab, and the window underneath stays unresponsive.
+    """
     dialog = Adw.Window(transient_for=window, modal=True, title=title, default_width=520, default_height=600)
+    dialog.set_hide_on_close(False)
     header = Adw.HeaderBar(show_start_title_buttons=False)
     view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     view.append(header)
@@ -258,8 +264,18 @@ def sheet(window, title, content, done):
     footer.append(button)
     view.append(footer)
     dialog.set_content(view)
+
+    def close(*_):
+        view.remove(content)
+        dialog.destroy()
+        return True
+
+    dialog.connect("close-request", close)
+    keys = Gtk.ShortcutController()
+    keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("Escape"),
+                                       Gtk.CallbackAction.new(lambda *_: dialog.close() or True)))
+    dialog.add_controller(keys)
     dialog.present()
-    dialog.connect("close-request", lambda *_: done() or False)
     return dialog
 
 
@@ -760,7 +776,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
 
 class Sheet:
-    """A sub-settings sheet, created on first use and kept for reuse."""
+    """A sub-settings sheet: its page is kept, its window is made fresh."""
 
     def __init__(self, window, title, page):
         self.window = window
@@ -770,7 +786,8 @@ class Sheet:
 
     def present(self):
         if self.dialog is None:
-            self.dialog = sheet(self.window, self.title, self.page, lambda: None)
+            self.dialog = sheet(self.window, self.title, self.page)
+            self.dialog.connect("destroy", lambda *_: setattr(self, "dialog", None))
         else:
             self.dialog.present()
 
