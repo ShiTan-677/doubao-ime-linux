@@ -283,6 +283,7 @@ install_voice() {
     # needs three extra toolchains and fails on 22.04's clang.
     cp -r "$build/packaging/debian-lite" "$build/debian"
     sed -i -e '/^ *qt6-base-dev,$/d' -e '/^ *qt6-tools-dev,$/d' -e '/^ *qt6-tools-dev-tools$/d' \
+        -e '/^ *clang,$/d' -e '/^ *mold,$/d' \
         -e 's/^\( *fcitx5-modules-dev\),$/\1/' "$build/debian/control"
     cat >"$build/debian/rules" <<'EOF'
 #!/usr/bin/make -f
