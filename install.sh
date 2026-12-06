@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install fcitx5-doubao for the current user on Ubuntu 22.04 x86_64.
 #
-#   ./install.sh              install or update
-#   ./install.sh --uninstall  remove the package and runtime, keep learned words
-#   ./install.sh --purge      also remove the engine data (user dictionary)
+#   ./install.sh                           install or update
+#   ./install.sh --uninstall               remove the package and runtime, keep learned words
+#   ./install.sh --purge                   also remove the engine data (user dictionary)
+#   ./install.sh --desktop-setup           only point the desktop at Fcitx5
+#   ./install.sh --desktop-setup --revert  undo those desktop changes
 #
 # The original Doubao IME installer is downloaded from the official CDN, checked
 # against a pinned SHA-256 and unpacked; it is never executed. Wine is unpacked
@@ -14,7 +16,8 @@ set -euo pipefail
 REPO=$(dirname "$(realpath "$0")")
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}/doubao-ime-linux
 RUNTIME=$DATA/runtime
-CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/doubao-ime-linux
+CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
+CONFIG_DIR=$CONFIG_HOME/doubao-ime-linux
 APPARMOR_PROFILE=/etc/apparmor.d/fcitx5-doubao-engine-host
 
 # Official installer on the CDN that the site's download API
@@ -47,6 +50,7 @@ APT_PACKAGES=(
 
 ASSUME_YES=0
 ACTIVATE=1
+DESKTOP_REVERT=0
 MODE=install
 for arg in "$@"; do
     case "$arg" in
@@ -54,7 +58,9 @@ for arg in "$@"; do
     --no-activate) ACTIVATE=0 ;;
     --uninstall) MODE=uninstall ;;
     --purge) MODE=purge ;;
-    -h | --help) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --desktop-setup) MODE=desktop ;;
+    --revert) DESKTOP_REVERT=1 ;;
+    -h | --help) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -99,6 +105,7 @@ uninstall() {
         [[ "$answer" =~ ^[Yy] ]] || { echo "Nothing was removed."; exit 1; }
     fi
     step "Removing fcitx5-doubao"
+    restore_desktop
     if dpkg -s fcitx5-doubao >/dev/null 2>&1; then
         sudo apt-get remove -y fcitx5-doubao
     fi
@@ -134,6 +141,7 @@ This will:
   - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 450 MB),
     verify them and unpack them into $RUNTIME
   - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)
+  - point a GNOME session at Fcitx5 (environment.d, ~/.profile, autostart; backups kept)
   - write $CONFIG_DIR/engine.env
 EOF
     read -r -p "Continue? [Y/n] " answer
@@ -282,19 +290,215 @@ print("豆包拼音 is in the input method list; switch to it with Ctrl+Space.")
 EOF
 }
 
-check_framework() {
-    if [ "${XMODIFIERS:-}" != "@im=fcitx" ] && ! grep -qs "run_im fcitx5" "$HOME/.xinputrc"; then
-        cat <<EOF
+# --- desktop environment -----------------------------------------------------
+# GNOME starts a session with GTK_IM_MODULE, QT_IM_MODULE and XMODIFIERS unset
+# and hands the empty ones to IBus, so im-config alone can leave the session on
+# IBus. environment.d gives every app the variables, ~/.profile repeats them for
+# Wayland logins, and an autostart entry starts Fcitx5 with the session.
+ENV_D=$CONFIG_HOME/environment.d/90-input-method.conf
+AUTOSTART=$CONFIG_HOME/autostart/org.fcitx.Fcitx5.desktop
+AUTOSTART_SRC=/usr/share/applications/org.fcitx.Fcitx5.desktop
+MANIFEST=$CONFIG_DIR/desktop-changes
+IM_VARS=(
+    GTK_IM_MODULE=fcitx
+    QT_IM_MODULE=fcitx
+    XMODIFIERS=@im=fcitx
+    SDL_IM_MODULE=fcitx
+    GLFW_IM_MODULE=ibus # GLFW only knows IBus; games keep it in any case.
+)
 
-Note: the desktop does not seem to use Fcitx5 yet. Select it with
-  im-config -n fcitx5
-then log out and back in. On GNOME Wayland also see docs/engine.md (桌面环境).
+# Value the session would see for $1, from environment.d or /etc/environment.
+session_value() {
+    { grep -hs "^$1=" "$CONFIG_HOME"/environment.d/*.conf /etc/environment 2>/dev/null || true; } |
+        tail -n1 | cut -d= -f2-
+}
+
+using_fcitx5() {
+    [ -f "$AUTOSTART" ] || return 1
+    grep -qs "run_im fcitx5" "$HOME/.xinputrc" || return 1
+    local var
+    for var in "${IM_VARS[@]}"; do
+        [ "$(session_value "${var%%=*}")" = "${var#*=}" ] || return 1
+    done
+}
+
+# Record a file this script changed, with its content after the change, so that
+# --revert can tell whether the user has edited it since. Fields are separated by
+# tabs and the backup comes last because it is often empty.
+record_change() { # action path [backup]
+    mkdir -p "$CONFIG_DIR"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" \
+        "$(sha256sum "$2" 2>/dev/null | cut -d' ' -f1)" "${3:-}" >>"$MANIFEST"
+}
+
+setup_im_config() {
+    grep -qs "run_im fcitx5" "$HOME/.xinputrc" && return 0
+    command -v im-config >/dev/null 2>&1 || return 0
+    local backup=
+    if [ -f "$HOME/.xinputrc" ]; then
+        backup=$HOME/.xinputrc.bak.$(date +%Y%m%d-%H%M%S)
+        cp -a "$HOME/.xinputrc" "$backup"
+    fi
+    if ! im-config -n fcitx5 >/dev/null 2>&1; then
+        [ -n "$backup" ] && rm -f "$backup"
+        echo "warning: im-config could not select Fcitx5; choose it in 'im-config' yourself." >&2
+        return 0
+    fi
+    if [ -n "$backup" ]; then
+        record_change modified "$HOME/.xinputrc" "$backup"
+    else
+        record_change created "$HOME/.xinputrc"
+    fi
+    DESKTOP_CHANGES+=("$HOME/.xinputrc: Fcitx5 selected with im-config")
+}
+
+setup_env_d() {
+    local var key value current missing=()
+    for var in "${IM_VARS[@]}"; do
+        key=${var%%=*}
+        value=${var#*=}
+        current=$(session_value "$key")
+        if [ -z "$current" ]; then
+            missing+=("$var")
+        elif [ "$current" != "$value" ]; then
+            echo "warning: $key=$current is already configured for the session; left as it is." >&2
+        fi
+    done
+    [ ${#missing[@]} -gt 0 ] || return 0
+    local backup= created=0
+    if [ -f "$ENV_D" ]; then
+        backup=$ENV_D.bak.$(date +%Y%m%d-%H%M%S)
+        cp -a "$ENV_D" "$backup"
+    else
+        mkdir -p "$(dirname "$ENV_D")"
+        created=1
+    fi
+    if [ ! -s "$ENV_D" ]; then
+        cat >>"$ENV_D" <<'EOF'
+# Input method: Fcitx5, written by doubao-ime-linux install.sh.
+# Without these, GNOME starts with an empty input-method environment and fills
+# it with IBus. Undo with: ./install.sh --desktop-setup --revert
 EOF
     fi
+    printf '%s\n' "${missing[@]}" >>"$ENV_D"
+    if [ "$created" = 1 ]; then
+        record_change created "$ENV_D"
+        DESKTOP_CHANGES+=("$ENV_D: created")
+    else
+        record_change modified "$ENV_D" "$backup"
+        DESKTOP_CHANGES+=("$ENV_D: added ${#missing[@]} line(s), backup: $backup")
+    fi
+}
+
+setup_profile() {
+    local profile=$HOME/.profile block
+    grep -qs "export GTK_IM_MODULE=fcitx" "$profile" && return 0
+    block='# Input method: Fcitx5. GNOME on Wayland fills empty input-method
+# variables with IBus before the session starts, so export Fcitx5 again.
+if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+    export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+fi'
+    local backup= created=0
+    if [ -f "$profile" ]; then
+        backup=$profile.bak.$(date +%Y%m%d-%H%M%S)
+        cp -a "$profile" "$backup"
+        [ -s "$profile" ] && printf '\n' >>"$profile"
+    else
+        created=1
+    fi
+    printf '%s\n' "$block" >>"$profile"
+    if [ "$created" = 1 ]; then
+        record_change created "$profile"
+        DESKTOP_CHANGES+=("$profile: created for Wayland logins")
+    else
+        record_change modified "$profile" "$backup"
+        DESKTOP_CHANGES+=("$profile: added a Wayland block, backup: $backup")
+    fi
+}
+
+setup_autostart() {
+    [ -f "$AUTOSTART" ] && return 0
+    if [ ! -f "$AUTOSTART_SRC" ]; then
+        echo "warning: $AUTOSTART_SRC is missing; Fcitx5 will not start with the session." >&2
+        return 0
+    fi
+    mkdir -p "$(dirname "$AUTOSTART")"
+    cp "$AUTOSTART_SRC" "$AUTOSTART"
+    record_change created "$AUTOSTART"
+    DESKTOP_CHANGES+=("$AUTOSTART: created")
+}
+
+DESKTOP_CHANGES=()
+
+setup_desktop() {
+    case "${XDG_CURRENT_DESKTOP:-}" in
+    *GNOME*) ;;
+    *)
+        echo
+        echo "Note: this is not a GNOME session, so its input method settings were left alone."
+        echo "If 豆包拼音 does not appear, run 'im-config -n fcitx5' and log in again."
+        return 0
+        ;;
+    esac
+    step "Setting Fcitx5 as the desktop input method"
+    if using_fcitx5; then
+        echo "Fcitx5 is already the desktop input method; nothing to change."
+        return 0
+    fi
+    DESKTOP_CHANGES=()
+    setup_im_config
+    setup_env_d
+    setup_profile
+    setup_autostart
+    if [ ${#DESKTOP_CHANGES[@]} -eq 0 ]; then
+        echo "Nothing could be changed automatically; see 'im-config' and docs/engine.md."
+        return 0
+    fi
+    printf '  %s\n' "${DESKTOP_CHANGES[@]}"
+    echo
+    echo "Log out and log in again so the whole session uses the new settings."
+    echo "Undo with: ./install.sh --desktop-setup --revert"
+}
+
+restore_desktop() {
+    [ -f "$MANIFEST" ] || return 0
+    step "Undoing the desktop input method changes"
+    local action path sum backup
+    while IFS=$'\t' read -r action path sum backup; do
+        [ -n "$path" ] || continue
+        case "$action" in
+        created)
+            if [ "$(sha256sum "$path" 2>/dev/null | cut -d' ' -f1)" = "$sum" ]; then
+                rm -f "$path"
+                echo "removed $path"
+            elif [ -e "$path" ]; then
+                echo "kept $path: it changed after install; remove it yourself if unwanted." >&2
+            fi
+            ;;
+        modified)
+            if [ "$(sha256sum "$path" 2>/dev/null | cut -d' ' -f1)" = "$sum" ] && [ -f "$backup" ]; then
+                mv -f "$backup" "$path"
+                echo "restored $path, the previous version is gone"
+            else
+                echo "kept $path: it changed after install; the backup is $backup" >&2
+            fi
+            ;;
+        esac
+    done <"$MANIFEST"
+    rm -f "$MANIFEST"
+    echo "Log out and log in again for the old settings to come back."
 }
 
 case "$MODE" in
 uninstall | purge) uninstall; exit 0 ;;
+desktop)
+    if [ "$DESKTOP_REVERT" = 1 ]; then
+        restore_desktop
+    else
+        setup_desktop
+    fi
+    exit 0
+    ;;
 esac
 
 check_system
@@ -307,5 +511,5 @@ build_plugin
 allow_sandbox
 write_config
 activate
-check_framework
+setup_desktop
 step "Done. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run)."

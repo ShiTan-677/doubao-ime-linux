@@ -53,11 +53,12 @@ cd doubao-ime-linux
 2. 下载 WineHQ 的 Wine 11 和官网的豆包输入法 1.1.1.12 安装包，按固定的 SHA-256 校验后解包到 `~/.local/share/doubao-ime-linux/runtime`（安装包只解包，不运行，只取引擎目录，解出后再按固定的校验和核对；Wine 不安装到系统）；
 3. 编译 innoextract 1.10-dev 和 `fcitx5-doubao`，安装 `fcitx5-doubao` 软件包；
    Ubuntu 24.04 起系统默认限制普通程序使用用户命名空间，脚本会安装一条 AppArmor 规则，只允许引擎宿主为沙箱使用它；
-4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表。
+4. 写入 `~/.config/doubao-ime-linux/engine.env`，重启 Fcitx5 并把“豆包拼音”加入输入法列表；
+5. 在 GNOME 桌面里把输入法指向 Fcitx5：写入 `~/.config/environment.d/90-input-method.conf`，在 `~/.profile` 里为 Wayland 会话导出同样几个变量，并把 Fcitx5 的 autostart 复制到 `~/.config/autostart/`。只补缺失的部分，改动前留备份，已配置好则不改动。
 
 约占 2 GB 磁盘，首次使用时引擎再初始化约 800 MB 的 Wine 环境。Wine 默认先从清华 TUNA 镜像下载，海外可用 `DOUBAO_WINE_MIRROR=<wine-builds/ubuntu 镜像地址> ./install.sh` 指定镜像；任何下载过慢都会自动换下一个来源。
 
-之后按 Ctrl+空格切到“豆包拼音”。设置在“豆包输入法设置”里修改：可以从应用列表打开，也可以点输入法菜单里的“豆包输入法设置”，或 Fcitx5 配置（`fcitx5-configtool`）里“豆包拼音”页的“打开豆包输入法设置…”。如果桌面还在用 IBus，先执行 `im-config -n fcitx5` 并重新登录；GNOME Wayland 下登录后仍是 IBus 的情况见 [docs/engine.md](docs/engine.md#桌面环境)。
+之后按 Ctrl+空格切到“豆包拼音”。设置在“豆包输入法设置”里修改：可以从应用列表打开，也可以点输入法菜单里的“豆包输入法设置”，或 Fcitx5 配置（`fcitx5-configtool`）里“豆包拼音”页的“打开豆包输入法设置…”。装完注销再登录一次，整个会话才会都用 Fcitx5；只想重新处理桌面设置可单独运行 `./install.sh --desktop-setup`，还原用 `./install.sh --desktop-setup --revert`（`--uninstall` 也会还原）。其他桌面环境不会被改动，细节见 [docs/engine.md](docs/engine.md#桌面环境)。
 
 更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
 卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删；设置窗口做的词库备份在 `~/.local/share/doubao-ime-linux/backups`，同样会被删除）。

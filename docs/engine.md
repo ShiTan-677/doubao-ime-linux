@@ -108,11 +108,13 @@ Fcitx5 设置里的“豆包拼音”页（插件 `fcitx5/src/config.h`）保存
 
 ## 桌面环境
 
-Ubuntu GNOME Wayland 下，`im-config` 的选择不一定生效：`gnome-session` 会把为空的 `QT_IM_MODULE`、`XMODIFIERS` 填成 IBus，`im-launch` 发现与 `~/.xinputrc` 不一致便不启动 Fcitx5。可靠做法：
+Ubuntu GNOME Wayland 下，`im-config` 的选择不一定生效：`gnome-session` 会把为空的 `QT_IM_MODULE`、`XMODIFIERS` 填成 IBus，`im-launch` 发现与 `~/.xinputrc` 不一致便不启动 Fcitx5。可靠做法是：
 
-- `~/.config/environment.d/90-input-method.conf` 写入 `GTK_IM_MODULE=fcitx`、`QT_IM_MODULE=fcitx`、`XMODIFIERS=@im=fcitx`；
+- `~/.config/environment.d/90-input-method.conf` 写入 `GTK_IM_MODULE=fcitx`、`QT_IM_MODULE=fcitx`、`XMODIFIERS=@im=fcitx`、`SDL_IM_MODULE=fcitx`、`GLFW_IM_MODULE=ibus`；
 - 在 `~/.profile` 中为 Wayland 会话导出同样三个变量；
 - 将 `/usr/share/applications/org.fcitx.Fcitx5.desktop` 复制到 `~/.config/autostart/`。
+
+`install.sh` 在 GNOME 会话里自动完成这些（`--desktop-setup` 只做这一步）。它只补缺失的变量：已有的同名变量值不同时只提示、不覆盖；改动的文件都留在旁边做备份，并把改动记录在 `~/.config/doubao-ime-linux/desktop-changes` 里。`./install.sh --desktop-setup --revert`（`--uninstall` 也会调用）按记录还原；如果文件在安装之后被手工改过，就保留不动并给出备份位置。已经不是 Fcitx5 的机器、或不是 GNOME 的桌面，这一步不改任何文件。
 
 Fcitx5 的左 Shift 默认是“临时切换到英文”，右 Shift 被 vinput 用作菜单键，因此插件不处理单独的 Shift。
 
