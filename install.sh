@@ -50,7 +50,6 @@ VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
 VOICE_PACKAGES=(
     build-essential clang lld mold ninja-build dpkg-dev debhelper fakeroot gettext
     libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
-    qt6-base-dev qt6-tools-dev qt6-tools-dev-tools
 )
 
 APT_PACKAGES=(
@@ -277,8 +276,12 @@ install_voice() {
     rm -rf "$build" && mkdir -p "$build"
     tar -xzf "$tarball" -C "$build" --strip-components=1
     # Build with the packaging files upstream ships, adding the changelog that
-    # their release pipeline generates.
+    # their release pipeline generates. The standalone Qt window is left out: it
+    # is the only part that needs Qt, and 豆包输入法设置 already covers the
+    # settings people change.
     cp -r "$build/packaging/debian-lite" "$build/debian"
+    sed -i 's|-DVINPUT_ENABLE_LOCAL_ASR=OFF|-DVINPUT_ENABLE_LOCAL_ASR=OFF -DVINPUT_BUILD_GUI=OFF -DBUILD_TESTING=OFF|' \
+        "$build/debian/rules"
     cat >"$build/debian/changelog" <<EOF
 fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
 

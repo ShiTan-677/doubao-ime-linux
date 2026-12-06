@@ -86,7 +86,7 @@ cmake --build fcitx5/build
 
 ## 语音
 
-语音和 AI 整理由 fcitx5-vinput 提供（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景），`install.sh` 默认就会装好。装的是 Lite 版：纯云端识别，不带本地模型，和豆包语音的用法一致。
+语音和 AI 整理由 fcitx5-vinput 提供（右 Alt 开始 / 结束，右 Shift 打开菜单切换“豆包整理”场景），`install.sh` 默认就会装好。装的是 Lite 版：纯云端识别，不带本地模型；也不带上游那个独立的 Qt 配置窗口，语音相关的设置集中在“豆包输入法设置”里。
 
 它由脚本从上游 main 的固定提交编译，因为最新正式版 v2.4.2 还不包含 22.04 需要的数字选词兼容补丁（[#804](https://github.com/fcitx5-vinput/fcitx5-vinput/pull/804)）。上游发版后这里会换回正式版本，见 [TODO](TODO.md)。
 
