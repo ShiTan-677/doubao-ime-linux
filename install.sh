@@ -278,10 +278,12 @@ install_voice() {
     # Build with the packaging files upstream ships, adding the changelog that
     # their release pipeline generates. The standalone Qt window is left out: it
     # is the only part that needs Qt, and 豆包输入法设置 already covers the
-    # settings people change.
+    # settings people change, so its build dependencies go too.
     cp -r "$build/packaging/debian-lite" "$build/debian"
     sed -i 's|-DVINPUT_ENABLE_LOCAL_ASR=OFF|-DVINPUT_ENABLE_LOCAL_ASR=OFF -DVINPUT_BUILD_GUI=OFF -DBUILD_TESTING=OFF|' \
         "$build/debian/rules"
+    sed -i -e '/^ *qt6-base-dev,$/d' -e '/^ *qt6-tools-dev,$/d' -e '/^ *qt6-tools-dev-tools$/d' \
+        -e 's/^\( *fcitx5-modules-dev\),$/\1/' "$build/debian/control"
     cat >"$build/debian/changelog" <<EOF
 fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
 
