@@ -48,7 +48,7 @@ VINPUT_REV=66a4ac2f631889a1700b5af03e42a71be6852fbe
 VINPUT_URL=https://codeload.github.com/fcitx5-vinput/fcitx5-vinput/tar.gz/$VINPUT_REV
 VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
 VOICE_PACKAGES=(
-    build-essential clang lld mold ninja-build dpkg-dev debhelper fakeroot gettext
+    build-essential ninja-build dpkg-dev debhelper fakeroot gettext
     libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
 )
 
@@ -278,12 +278,39 @@ install_voice() {
     # Build with the packaging files upstream ships, adding the changelog that
     # their release pipeline generates. The standalone Qt window is left out: it
     # is the only part that needs Qt, and 豆包输入法设置 already covers the
-    # settings people change, so its build dependencies go too.
+    # settings people change, so its build dependencies go too. The rules use
+    # the distribution's compiler instead of upstream's clang + mold, which
+    # needs three extra toolchains and fails on 22.04's clang.
     cp -r "$build/packaging/debian-lite" "$build/debian"
-    sed -i 's|-DVINPUT_ENABLE_LOCAL_ASR=OFF|-DVINPUT_ENABLE_LOCAL_ASR=OFF -DVINPUT_BUILD_GUI=OFF -DBUILD_TESTING=OFF|' \
-        "$build/debian/rules"
     sed -i -e '/^ *qt6-base-dev,$/d' -e '/^ *qt6-tools-dev,$/d' -e '/^ *qt6-tools-dev-tools$/d' \
         -e 's/^\( *fcitx5-modules-dev\),$/\1/' "$build/debian/control"
+    cat >"$build/debian/rules" <<'EOF'
+#!/usr/bin/make -f
+
+DEB_BUILD_OPTIONS := $(strip $(DEB_BUILD_OPTIONS) nocheck)
+export DEB_BUILD_OPTIONS
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	dh_auto_configure -- -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DVINPUT_ENABLE_LOCAL_ASR=OFF \
+		-DVINPUT_BUILD_GUI=OFF \
+		-DBUILD_TESTING=OFF
+
+override_dh_auto_test:
+	:
+
+override_dh_dwz:
+	:
+
+override_dh_strip:
+	:
+EOF
+    chmod +x "$build/debian/rules"
     cat >"$build/debian/changelog" <<EOF
 fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
 
@@ -291,8 +318,11 @@ fcitx5-vinput-lite ($(cat "$build/VERSION")-1) unstable; urgency=medium
 
  -- doubao-ime-linux <noreply@localhost>  $(date -R)
 EOF
-    (cd "$build" && dpkg-buildpackage -b -uc -us >/dev/null) ||
-        die "could not build fcitx5-vinput-lite (see the messages above)"
+    local log=$RUNTIME/build/fcitx5-vinput.log
+    if ! (cd "$build" && dpkg-buildpackage -b -uc -us >"$log" 2>&1); then
+        tail -n 40 "$log" >&2
+        die "could not build fcitx5-vinput-lite"
+    fi
     local deb
     deb=$(ls "$RUNTIME"/build/fcitx5-vinput-lite_*.deb 2>/dev/null) ||
         die "fcitx5-vinput-lite was not packaged"
