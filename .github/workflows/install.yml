@@ -6,10 +6,18 @@ name: install
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   pull_request:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
+
+# A newer push on the same ref replaces the older run instead of queueing.
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   install:
@@ -24,6 +32,29 @@ jobs:
       DOUBAO_WINE_MIRROR: https://dl.winehq.org/wine-builds/ubuntu
     steps:
       - uses: actions/checkout@v7
+
+      # Cache keys come from the pinned downloads and from the voice build
+      # marker, so a stale file can never stand in for a different pin.
+      - name: Key the caches
+        id: pins
+        run: |
+          key=$(sed -n '/^ENGINE_VERSION=/,/^APT_PACKAGES=/p' install.sh | sha256sum | cut -c1-16)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Cache downloads, the unpacked engine and innoextract
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/doubao-ime-linux/runtime/downloads
+            ~/.local/share/doubao-ime-linux/runtime/payload
+            ~/.local/share/doubao-ime-linux/runtime/bin
+          key: doubao-deps-${{ runner.os }}-${{ steps.pins.outputs.key }}
+
+      - name: Cache the voice package
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/doubao-ime-linux/runtime/cache
+          key: doubao-voice-${{ runner.os }}-${{ steps.pins.outputs.key }}
 
       - name: Install Fcitx5, as a user would before running install.sh
         run: |

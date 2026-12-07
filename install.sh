@@ -47,6 +47,9 @@ INNOEXTRACT_SHA256=d780adf8d9111b61100adbe7f136f2eb94af889e3add0123a515601345165
 VINPUT_REV=66a4ac2f631889a1700b5af03e42a71be6852fbe
 VINPUT_URL=https://codeload.github.com/fcitx5-vinput/fcitx5-vinput/tar.gz/$VINPUT_REV
 VINPUT_SHA256=0de434e212ddae191b4abbf7adcf812b792dee882559ffbe1d3d3575975dbda8
+# Bump when the build options or packaging patches in install_voice change, so a
+# cached package built with different options is never reused.
+VOICE_BUILD=1
 VOICE_PACKAGES=(
     build-essential ninja-build dpkg-dev debhelper fakeroot gettext
     libcurl4-openssl-dev libarchive-dev libpulse-dev libsystemd-dev
@@ -189,6 +192,15 @@ install_packages() {
 }
 
 install_wine() {
+    # The unpacked tree is ~400 MB and never changes for a pinned package set,
+    # so a marker keeps a re-run (or a warm CI cache) from unpacking it again.
+    local want marker=$RUNTIME/wine/.doubao-wine-packages
+    want=$(printf '%s\n' "${WINE_DEBS[@]}" | sha256sum | cut -d' ' -f1)
+    if [ -x "$RUNTIME/wine/opt/wine-stable/bin/wine" ] &&
+        [ "$(cat "$marker" 2>/dev/null)" = "$want" ]; then
+        echo "already unpacked: Wine 11"
+        return 0
+    fi
     step "Unpacking Wine 11"
     mkdir -p "$RUNTIME/downloads"
     local entry path sum mirror urls
@@ -204,6 +216,7 @@ install_wine() {
         dpkg-deb -x "$RUNTIME/downloads/$(basename "$path")" "$RUNTIME/wine.new"
     done
     [ -x "$RUNTIME/wine.new/opt/wine-stable/bin/wine" ] || die "unexpected Wine package layout"
+    printf '%s\n' "$want" >"$RUNTIME/wine.new/.doubao-wine-packages"
     rm -rf "$RUNTIME/wine" && mv "$RUNTIME/wine.new" "$RUNTIME/wine"
 }
 
@@ -227,9 +240,17 @@ engine_files_sha256() {
 }
 
 unpack_engine() {
+    local engine=app/versions/$ENGINE_VERSION
+    # A warm copy (from an earlier run or the CI cache) is used only when its
+    # files still match the pinned checksum, so a stale tree cannot hide a
+    # broken download.
+    if [ -d "$RUNTIME/payload/$engine" ] &&
+        [ "$(engine_files_sha256 "$RUNTIME/payload/$engine")" = "$ENGINE_FILES_SHA256" ]; then
+        echo "already unpacked: the engine files match the pinned checksum"
+        return 0
+    fi
     step "Unpacking the original Doubao IME $ENGINE_VERSION"
     local installer=$RUNTIME/downloads/$(basename "$INSTALLER_URL")
-    local engine=app/versions/$ENGINE_VERSION
     local log=$RUNTIME/innoextract.log
     fetch "$installer" "$INSTALLER_SHA256" "$INSTALLER_URL"
     rm -rf "$RUNTIME/payload.new"
@@ -270,7 +291,13 @@ install_voice() {
     fi
     local tarball=$RUNTIME/downloads/fcitx5-vinput-$VINPUT_REV.tar.gz
     local build=$RUNTIME/build/fcitx5-vinput
+    local cached=$RUNTIME/cache/fcitx5-vinput-lite_${VINPUT_REV}_b$VOICE_BUILD-$(dpkg --print-architecture).deb
     step "Installing 语音输入 (fcitx5-vinput-lite)"
+    if [ -f "$cached" ] && dpkg-deb --info "$cached" >/dev/null 2>&1; then
+        echo "using the package built earlier for $VINPUT_REV"
+        sudo apt-get install -y "$cached" || die "could not install the cached fcitx5-vinput-lite"
+        return 0
+    fi
     sudo apt-get install -y --no-install-recommends "${VOICE_PACKAGES[@]}"
     fetch "$tarball" "$VINPUT_SHA256" "$VINPUT_URL"
     rm -rf "$build" && mkdir -p "$build"
@@ -328,6 +355,7 @@ EOF
     deb=$(ls "$RUNTIME"/build/fcitx5-vinput-lite_*.deb 2>/dev/null) ||
         die "fcitx5-vinput-lite was not packaged"
     sudo apt-get install -y "$deb" || die "could not install fcitx5-vinput-lite"
+    mkdir -p "$RUNTIME/cache" && cp "$deb" "$cached"
     rm -rf "$build"
     find "$RUNTIME/build" -maxdepth 1 -name 'fcitx5-vinput-lite_*' -delete
 }
