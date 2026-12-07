@@ -129,6 +129,7 @@ def run():
           str(external and external[4]))
     check("the Fcitx5 page shows nothing else", set(options) == {"SettingsWindow"}, str(sorted(options)))
 
+    os.environ["DOUBAO_NO_UPDATE_CHECK"] = "1"  # tests/update_check.py covers it
     module = load_window_module()
     app = Adw.Application(application_id="io.github.shitan677.DoubaoImeSettings.Test")
     app.register(None)

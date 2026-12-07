@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install fcitx5-doubao for the current user on Ubuntu 22.04 x86_64.
 #
-#   ./install.sh                           install or update
+#   ./install.sh                           install or update (with 语音输入)
+#   ./install.sh --no-voice                install or update without 语音输入
+#   ./install.sh --check                   only check GitHub for a newer release
 #   ./install.sh --uninstall               remove the package and runtime, keep learned words
 #   ./install.sh --purge                   also remove the engine data (user dictionary)
 #   ./install.sh --desktop-setup           only point the desktop at Fcitx5
@@ -77,15 +79,16 @@ for arg in "$@"; do
     --uninstall) MODE=uninstall ;;
     --purge) MODE=purge ;;
     --desktop-setup) MODE=desktop ;;
+    --check) MODE=check ;;
     --revert) DESKTOP_REVERT=1 ;;
-    -h | --help) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
 
 # Voice input is the reason most people want this IME, so it is installed unless
 # the user opts out; building it from source is slow but never fatal.
-if [ -z "$VOICE" ]; then
+if [ -z "$VOICE" ] && [ "$MODE" = install ]; then
     if [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
         VOICE=1
     else
@@ -394,6 +397,8 @@ write_config() {
 DOUBAO_WINE_TOOLS=$RUNTIME/wine
 DOUBAO_PAYLOAD=$RUNTIME/payload
 DOUBAO_ENGINE_VERSION=$ENGINE_VERSION
+# The checkout this install came from; 豆包输入法设置 updates from here.
+DOUBAO_SOURCE=$(printf '%q' "$REPO")
 EOF
 }
 
@@ -622,6 +627,7 @@ restore_desktop() {
 
 case "$MODE" in
 uninstall | purge) uninstall; exit 0 ;;
+check) exec python3 "$REPO/settings/doubao-ime-settings" --check-update ;;
 desktop)
     if [ "$DESKTOP_REVERT" = 1 ]; then
         restore_desktop

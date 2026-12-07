@@ -69,7 +69,9 @@ cd doubao-ime-linux
 
 之后按 Ctrl+空格切到“豆包拼音”。设置在“豆包输入法设置”里修改：可以从应用列表打开，也可以点输入法菜单里的“豆包输入法设置”，或 Fcitx5 配置（`fcitx5-configtool`）里“豆包拼音”页的“打开豆包输入法设置…”。装完注销再登录一次，整个会话才会都用 Fcitx5；只想重新处理桌面设置可单独运行 `./install.sh --desktop-setup`，还原用 `./install.sh --desktop-setup --revert`（`--uninstall` 也会还原）。其他桌面环境不会被改动，细节见 [docs/engine.md](docs/engine.md#桌面环境)。
 
-更新：`git pull` 后再运行一次 `./install.sh`，已下载的文件会复用。从 0.9.2.7 升级时沿用原有引擎数据，学到的词频会保留。
+更新：“豆包输入法设置”的“关于”页每天查一次有没有新版本，有的话显示版本号和更新说明，点“立即更新”会在终端里运行 `git pull && ./install.sh`（需要输入 sudo 密码，不会在后台自动安装）。也可以自己在仓库目录里运行这两条命令，或用 `./install.sh --check` 只查不装。已下载的文件会复用，学到的词频会保留；从 0.9.2.7 升级时同样沿用原有引擎数据。
+
+检查更新只向 GitHub 的 Releases 接口（`api.github.com`）发一个请求，除了当前版本号不发送任何信息；连不上时不提示、不影响使用。
 卸载：`./install.sh --uninstall` 保留学到的词频，`./install.sh --purge` 一并删除（会先确认，默认不删；设置窗口做的词库备份在 `~/.local/share/doubao-ime-linux/backups`，同样会被删除）。语音组件 `fcitx5-vinput-lite` 会保留，它也能独立使用；不需要时运行 `sudo apt-get remove fcitx5-vinput-lite`。
 
 ## 开发

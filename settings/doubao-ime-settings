@@ -12,21 +12,23 @@ sidebar of pages, cards whose title sits inside the card, and sub-settings in
 small sheets opened from a 设置 button.
 
 usage: doubao-ime-settings [--page=keyboard|voice|appearance|dictionary|about]
+       doubao-ime-settings --check-update
+           ask GitHub for the latest release without opening the window; exits
+           0 when up to date, 10 when a newer release exists, 1 when GitHub
+           could not be reached
 """
 import datetime
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
-
-import gi
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+import threading
+import time
+import urllib.request
 
 APP_ID = "io.github.shitan677.DoubaoImeSettings"
 FCITX = "org.fcitx.Fcitx5"
@@ -45,6 +47,132 @@ CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".
 # engine starts; the plugin restarts the engine when it finds the file.
 RESTORE = os.path.join(CONFIG, "restore-dict.tar.gz")
 PROJECT_URL = "https://github.com/ShiTan-677/doubao-ime-linux"
+
+# Update check ----------------------------------------------------------------
+# One unauthenticated request to the GitHub Releases API, at most once a day
+# unless asked for; it sends nothing but the installed version in the
+# User-Agent. Any failure counts as "no news" so the window never waits on it.
+RELEASES_API = os.environ.get("DOUBAO_UPDATE_URL") or \
+    "https://api.github.com/repos/ShiTan-677/doubao-ime-linux/releases/latest"
+UPDATE_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"),
+                            "doubao-ime-linux", "update.json")
+UPDATE_INTERVAL = 24 * 3600
+UPDATE_TIMEOUT = 5
+
+
+def installed_version():
+    """The version of the installed fcitx5-doubao package, "" if unknown."""
+    if "DOUBAO_CURRENT_VERSION" in os.environ:  # for tests
+        return os.environ["DOUBAO_CURRENT_VERSION"]
+    try:
+        out = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "fcitx5-doubao"],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def parse_version(text):
+    match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", text or "")
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def fetch_latest(current):
+    request = urllib.request.Request(RELEASES_API, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": f"doubao-ime-linux/{current or 'unknown'}"})
+    with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT) as response:
+        data = json.load(response)
+    if parse_version(data.get("tag_name")) is None:
+        raise ValueError("no version in the release")
+    return {"tag": data["tag_name"], "notes": data.get("body") or "",
+            "url": data.get("html_url") or PROJECT_URL + "/releases"}
+
+
+def check_update(force=False):
+    """(installed version, newer release or None, whether GitHub answered).
+
+    Without force, a check made in the last day is reused, failed or not."""
+    current = installed_version()
+    try:
+        with open(UPDATE_CACHE) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    if cache.get("api") != RELEASES_API:
+        cache = {}
+    if not force and time.time() - cache.get("checked", 0) < UPDATE_INTERVAL:
+        latest, ok = cache.get("latest"), cache.get("ok", False)
+    else:
+        try:
+            latest, ok = fetch_latest(current), True
+        except (OSError, ValueError, KeyError, AttributeError):
+            latest, ok = cache.get("latest"), False
+        try:
+            os.makedirs(os.path.dirname(UPDATE_CACHE), exist_ok=True)
+            with open(UPDATE_CACHE + ".new", "w") as f:
+                json.dump({"api": RELEASES_API, "checked": time.time(), "ok": ok, "latest": latest}, f)
+            os.replace(UPDATE_CACHE + ".new", UPDATE_CACHE)
+        except OSError:
+            pass
+    mine, theirs = parse_version(current), parse_version((latest or {}).get("tag"))
+    newer = latest if mine and theirs and theirs > mine else None
+    return current, newer, ok
+
+
+def check_command():
+    current, newer, ok = check_update(force=True)
+    if newer:
+        print(f"豆包输入法 {newer['tag'].lstrip('v')} is available (installed: {current}).")
+        print(newer["url"])
+        print("Update by running `git pull && ./install.sh` in the repository.")
+        return 10
+    if not ok:
+        print("Could not reach GitHub to check for updates.", file=sys.stderr)
+        return 1
+    print(f"fcitx5-doubao {current} is up to date." if current else "fcitx5-doubao is not installed.")
+    return 0
+
+
+def install_source():
+    """The repository install.sh last ran from, if it is still a checkout."""
+    try:
+        with open(os.path.join(CONFIG, "engine.env")) as f:
+            for line in f:
+                if line.startswith("DOUBAO_SOURCE="):
+                    words = shlex.split(line.split("=", 1)[1])
+                    path = words[0] if words else ""
+                    if os.path.isfile(os.path.join(path, "install.sh")) and \
+                            os.path.isdir(os.path.join(path, ".git")):
+                        return path
+    except OSError:
+        pass
+    return None
+
+
+def release_summary(notes):
+    """The first line of release notes that reads as a sentence."""
+    for line in notes.splitlines():
+        line = line.strip().lstrip("#*->").strip()
+        if line:
+            return line[:80]
+    return ""
+
+
+# Terminals that can run a command, most common on Ubuntu first.
+TERMINALS = [("gnome-terminal", ["--"]), ("ptyxis", ["--"]), ("kgx", ["-e"]), ("konsole", ["-e"]),
+             ("xfce4-terminal", ["-x"]), ("x-terminal-emulator", ["-e"])]
+
+
+if __name__ == "__main__" and "--check-update" in sys.argv[1:]:
+    sys.exit(check_command())
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 # The accent color and card shape of the original settings program; widgets,
 # spacing and colors otherwise stay native.
@@ -283,6 +411,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="豆包输入法设置", default_width=920, default_height=720)
         self.fcitx = Fcitx()
         self.loading = False
+        self.release = None
         self.mic_names = []
         self.toasts = Adw.ToastOverlay()
 
@@ -321,6 +450,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         # whenever the window comes back to the front.
         self.connect("notify::is-active", lambda *_: self.is_active() and self.reload())
         self.reload()
+        if os.environ.get("DOUBAO_NO_UPDATE_CHECK") != "1":
+            self.start_update_check()
 
     # Building blocks -----------------------------------------------------
 
@@ -691,20 +822,77 @@ class SettingsWindow(Adw.ApplicationWindow):
         card = Card("豆包输入法 Linux 版",
                     subtitle="非官方项目，与字节跳动无关。拼音由原厂 Windows 引擎在本机的离线沙箱中运行，"
                              "语音和豆包整理由 fcitx5-vinput 提供。")
-        self.value_row(card, "版本").set_label(self.version())
+        self.value_row(card, "版本").set_label(installed_version() or "未知")
+        self.update_row = Adw.ActionRow(title="检查更新", subtitle=self.UPDATE_HINT)
+        self.update_notes = Gtk.Button(label="更新说明", valign=Gtk.Align.CENTER, visible=False)
+        self.update_notes.connect("clicked", lambda *_: Gtk.show_uri(self, self.release["url"], Gdk.CURRENT_TIME))
+        self.update_now = Gtk.Button(label="立即更新", valign=Gtk.Align.CENTER, visible=False,
+                                     css_classes=["suggested-action"])
+        self.update_now.connect("clicked", lambda *_: self.confirm_upgrade())
+        self.update_check = Gtk.Button(label="检查更新", valign=Gtk.Align.CENTER)
+        self.update_check.connect("clicked", lambda *_: self.start_update_check(manual=True))
+        for button in (self.update_notes, self.update_now, self.update_check):
+            self.update_row.add_suffix(button)
+        card.add(self.update_row)
         self.button_row(card, "项目主页", "说明、反馈问题", "打开",
                         lambda: Gtk.show_uri(self, PROJECT_URL, Gdk.CURRENT_TIME))
         page.add(card)
         return page
 
-    @staticmethod
-    def version():
-        try:
-            out = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "fcitx5-doubao"],
-                                 capture_output=True, text=True, timeout=5)
-            return out.stdout.strip() or "未知"
-        except (OSError, subprocess.TimeoutExpired):
-            return "未知"
+    UPDATE_HINT = "每天自动查一次 GitHub 上的新版本，只发送当前版本号"
+
+    def start_update_check(self, manual=False):
+        """Ask GitHub in the background; the window never waits for it."""
+        self.update_check.set_sensitive(False)
+        if manual:
+            self.update_check.set_label("正在检查…")
+
+        def work():
+            result = check_update(force=manual)
+            GLib.idle_add(lambda: self.show_update(*result, manual=manual) and False)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_update(self, current, release, ok, manual=False):
+        self.release = release
+        self.update_check.set_sensitive(True)
+        self.update_check.set_label("检查更新")
+        self.update_check.set_visible(release is None)
+        self.update_notes.set_visible(release is not None)
+        self.update_now.set_visible(release is not None)
+        self.stack.get_page(self.stack.get_child_by_name("about")).set_needs_attention(release is not None)
+        if release:
+            self.update_row.set_title(f"发现新版本 {release['tag'].lstrip('v')}")
+            self.update_row.set_subtitle(release_summary(release["notes"]) or f"当前版本 {current}")
+        elif manual:
+            self.update_row.set_subtitle("已是最新版本" if ok else "暂时连不上 GitHub，请稍后再试")
+            self.toast("已是最新版本" if ok else "暂时连不上 GitHub")
+        return True
+
+    def confirm_upgrade(self):
+        source = install_source()
+        body = ("更新会在终端里运行安装脚本：需要输入 sudo 密码，通常 5～10 分钟。"
+                "已下载的文件会复用；如果新版本换了原厂引擎，还要再下载约 450 MB。"
+                "完成后 Fcitx5 和豆包引擎会重启，正在输入的内容请先保存。")
+        if source is None:
+            body += "\n\n没找到当初安装用的仓库目录，请在仓库目录里运行：\ngit pull && ./install.sh"
+        dialog = Adw.MessageDialog(transient_for=self, heading=f"更新到 {self.release['tag'].lstrip('v')}",
+                                   body=body)
+        dialog.add_response("cancel", "取消")
+        if source:
+            dialog.add_response("run", "在终端中更新")
+            dialog.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
+            dialog.connect("response", lambda d, r: r == "run" and self.run_upgrade(source))
+        dialog.present()
+
+    def run_upgrade(self, source):
+        script = (f"cd {shlex.quote(source)} && git pull --ff-only && ./install.sh; status=$?; echo; "
+                  "read -r -p '按回车键关闭这个窗口' _; exit $status")
+        for name, flag in TERMINALS:
+            if shutil.which(name):
+                subprocess.Popen([name, *flag, "bash", "-c", script], start_new_session=True)
+                return
+        self.toast("没找到终端，请在仓库目录里运行 git pull && ./install.sh")
 
     # Showing the current values ------------------------------------------
 

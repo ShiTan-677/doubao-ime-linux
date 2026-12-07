@@ -83,3 +83,14 @@ jobs:
 
       - name: Change settings in the settings window
         run: dbus-run-session -- xvfb-run -a python3 tests/settings_smoke.py
+
+      - name: Check for updates against fake releases
+        run: dbus-run-session -- xvfb-run -a python3 tests/update_check.py
+
+      - name: Check for updates against GitHub
+        run: |
+          # GitHub may rate-limit a shared runner, so "unreachable" (1) is fine;
+          # anything other than up to date, unreachable or newer (10) fails.
+          status=0
+          ./install.sh --check || status=$?
+          case $status in 0 | 1 | 10) ;; *) exit "$status" ;; esac

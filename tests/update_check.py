@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check the update check against fake GitHub answers: a newer release, the
+same release, an unreachable server, the one-day cache, install.sh --check and
+the 关于 page of the settings window.
+
+Needs no Fcitx5 and no network:
+    dbus-run-session -- xvfb-run -a python3 tests/update_check.py
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETTINGS = os.path.join(REPO, "settings", "doubao-ime-settings")
+failures = 0
+
+
+def check(name, ok, detail=""):
+    global failures
+    failures += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{': ' + detail if detail else ''}")
+
+
+def release(path, tag, body="修复了若干问题\n\n- 详细说明"):
+    with open(path, "w") as f:
+        json.dump({"tag_name": tag, "body": body, "html_url": f"https://example.invalid/{tag}"}, f)
+    return "file://" + path
+
+
+def command(args, env):
+    return subprocess.run(args, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
+
+
+def main():
+    tmp = tempfile.mkdtemp()
+    base = {"XDG_CACHE_HOME": os.path.join(tmp, "cache"), "XDG_CONFIG_HOME": os.path.join(tmp, "config"),
+            "DOUBAO_CURRENT_VERSION": "0.4.0"}
+    newer = release(os.path.join(tmp, "newer.json"), "v0.5.0")
+    same = release(os.path.join(tmp, "same.json"), "v0.4.0")
+    down = "http://127.0.0.1:9/releases/latest"
+
+    out = command([sys.executable, SETTINGS, "--check-update"], {**base, "DOUBAO_UPDATE_URL": newer})
+    check("a newer release is reported", out.returncode == 10 and "0.5.0" in out.stdout, out.stdout.strip())
+    out = command([sys.executable, SETTINGS, "--check-update"], {**base, "DOUBAO_UPDATE_URL": same})
+    check("the same release is up to date", out.returncode == 0, out.stdout.strip())
+    out = command([sys.executable, SETTINGS, "--check-update"],
+                  {**base, "DOUBAO_UPDATE_URL": newer, "DOUBAO_CURRENT_VERSION": "0.10.0"})
+    check("versions compare as numbers, not text", out.returncode == 0, out.stdout.strip())
+    out = command([sys.executable, SETTINGS, "--check-update"],
+                  {**base, "DOUBAO_UPDATE_URL": down, "XDG_CACHE_HOME": os.path.join(tmp, "empty")})
+    check("an unreachable server is reported, not fatal", out.returncode == 1, out.stderr.strip())
+    out = command([os.path.join(REPO, "install.sh"), "--check"], {**base, "DOUBAO_UPDATE_URL": newer})
+    check("install.sh --check reports a newer release", out.returncode == 10 and "0.5.0" in out.stdout,
+          out.stdout.strip() + out.stderr.strip())
+
+    os.environ.update(base)
+    os.environ["DOUBAO_UPDATE_URL"] = newer
+    os.environ["DOUBAO_NO_UPDATE_CHECK"] = "1"
+    loader = importlib.machinery.SourceFileLoader("doubao_ime_settings", SETTINGS)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    # The window's own check: within a day it does not ask again.
+    current, found, ok = module.check_update(force=True)
+    check("check_update finds the newer release", ok and found and found["tag"] == "v0.5.0")
+    release(os.path.join(tmp, "newer.json"), "v0.6.0")
+    _, cached, _ = module.check_update()
+    check("a check within a day reuses the last answer", cached and cached["tag"] == "v0.5.0")
+    _, fresh, _ = module.check_update(force=True)
+    check("checking by hand asks again", fresh and fresh["tag"] == "v0.6.0")
+    os.rename(os.path.join(tmp, "newer.json"), os.path.join(tmp, "gone.json"))
+    _, kept, ok = module.check_update(force=True)
+    check("a failed check is silent and keeps the last answer", not ok and kept and kept["tag"] == "v0.6.0")
+    os.rename(os.path.join(tmp, "gone.json"), os.path.join(tmp, "newer.json"))
+
+    # 立即更新 runs install.sh from the checkout recorded in engine.env.
+    checkout = os.path.join(tmp, "my repo")
+    os.makedirs(os.path.join(checkout, ".git"))
+    open(os.path.join(checkout, "install.sh"), "w").close()
+    os.makedirs(module.CONFIG)
+    quoted = command(["bash", "-c", 'printf %q "$1"', "_", checkout], {}).stdout
+    with open(os.path.join(module.CONFIG, "engine.env"), "w") as f:
+        f.write(f"DOUBAO_ENGINE_VERSION=v1\nDOUBAO_SOURCE={quoted}\n")
+    check("the recorded checkout is found, even with a space", module.install_source() == checkout,
+          str(module.install_source()))
+
+    from gi.repository import Adw, GLib
+
+    class NoFcitx(module.Fcitx):
+        """Answers as if Fcitx5 were not running, without D-Bus activating it."""
+
+        def get(self, uri):
+            return None
+
+    module.Fcitx = NoFcitx
+    module.vinput = lambda *args: None
+    app = Adw.Application(application_id="io.github.shitan677.DoubaoImeSettings.UpdateTest")
+    app.register(None)
+    window = module.SettingsWindow(app)
+    window.show_update("0.4.0", found, True)
+    check("the 关于 page names the new version", "0.5.0" in window.update_row.get_title(),
+          window.update_row.get_title())
+    check("the 关于 page shows the first line of the notes",
+          window.update_row.get_subtitle() == "修复了若干问题", window.update_row.get_subtitle())
+    check("立即更新 and 更新说明 appear", window.update_now.get_visible() and window.update_notes.get_visible())
+    check("the 关于 tab asks for attention",
+          window.stack.get_page(window.stack.get_child_by_name("about")).get_needs_attention())
+    window.show_update("0.4.0", None, True, manual=True)
+    check("up to date hides the update buttons", not window.update_now.get_visible()
+          and window.update_row.get_subtitle() == "已是最新版本")
+    window.show_update("0.4.0", None, False, manual=True)
+    check("a failed manual check says so", "GitHub" in window.update_row.get_subtitle())
+    window.destroy()
+    GLib.MainContext.default().iteration(False)
+
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()
