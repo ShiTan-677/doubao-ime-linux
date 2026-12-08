@@ -151,6 +151,28 @@ def main():
     check("after updating, 发现新版本 goes away",
           not window.update_now.get_visible() and window.update_row.get_title() == "检查更新",
           window.update_row.get_title())
+    # Focus changes are not reported reliably under GNOME on Wayland, so the
+    # window also notices the package being reinstalled, without any focus.
+    stamp = os.path.join(tmp, "fcitx5-doubao.list")
+    open(stamp, "w").close()
+    os.environ["DOUBAO_PACKAGE_LIST"] = stamp
+    window.package_stamp = module.package_stamp()
+    os.environ["DOUBAO_CURRENT_VERSION"] = "0.7.0"
+    window.watch_package()
+    settle()
+    check("nothing changes while the package stays the same", window.version_label.get_label() == "0.6.0")
+    import time as clock
+    os.utime(stamp, (clock.time() + 5, clock.time() + 5))
+    window.watch_package()
+    settle()
+    check("a reinstalled package shows its version without a focus change",
+          window.version_label.get_label() == "0.7.0", window.version_label.get_label())
+    os.environ["DOUBAO_CURRENT_VERSION"] = "0.7.1"
+    window.stack.set_visible_child_name("voice")
+    window.stack.set_visible_child_name("about")
+    settle()
+    check("opening the 关于 page reads the version again", window.version_label.get_label() == "0.7.1",
+          window.version_label.get_label())
     os.environ["DOUBAO_NO_UPDATE_CHECK"] = "1"
     os.environ["DOUBAO_CURRENT_VERSION"] = "0.4.0"
 

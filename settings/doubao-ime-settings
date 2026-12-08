@@ -72,6 +72,14 @@ def installed_version():
         return ""
 
 
+def package_stamp():
+    """When dpkg last (re)installed fcitx5-doubao, or None."""
+    try:
+        return os.stat(os.environ.get("DOUBAO_PACKAGE_LIST") or "/var/lib/dpkg/info/fcitx5-doubao.list").st_mtime
+    except OSError:
+        return None
+
+
 def parse_version(text):
     match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(part) for part in match.groups()) if match else None
@@ -558,6 +566,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         # whenever the window comes back to the front.
         self.connect("notify::is-active", lambda *_: self.is_active() and self.reload())
         self.reload()
+        # notify::is-active does not always fire under GNOME on Wayland, so the
+        # installed package is also watched: dpkg rewrites its file list on
+        # every install, and a changed mtime means 立即更新 (or apt) finished.
+        self.package_stamp = package_stamp()
+        GLib.timeout_add_seconds(3, self.watch_package)
+        self.stack.connect("notify::visible-child-name",
+                           lambda *_: self.stack.get_visible_child_name() == "about" and self.refresh_version())
 
     # Building blocks -----------------------------------------------------
 
@@ -1020,14 +1035,23 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # Showing the current values ------------------------------------------
 
-    def reload(self):
-        # An update run from 立即更新 replaces the package while the window
-        # stays open, so the version and the update row are read again too.
-        # Within a day this reuses GitHub's last answer and sends nothing.
+    def refresh_version(self):
+        """Show the installed version again, and whether it is still behind.
+        Within a day this reuses GitHub's last answer and sends nothing."""
         if os.environ.get("DOUBAO_NO_UPDATE_CHECK") != "1":
             self.start_update_check()
         else:
             self.version_label.set_label(installed_version() or "未知")
+
+    def watch_package(self):
+        stamp = package_stamp()
+        if stamp != self.package_stamp:
+            self.package_stamp = stamp
+            self.refresh_version()
+        return GLib.SOURCE_CONTINUE
+
+    def reload(self):
+        self.refresh_version()
         self.loading = True
         try:
             self.load_doubao()
