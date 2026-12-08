@@ -127,6 +127,33 @@ def main():
     window.show_update("0.4.0", None, False, manual=True)
     check("a failed manual check says so", "GitHub" in window.update_row.get_subtitle())
 
+    # After an update the window, still open, shows the new version when it
+    # comes back to the front, and drops the 发现新版本 row.
+    def settle():
+        import time
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(0.01)
+
+    del os.environ["DOUBAO_NO_UPDATE_CHECK"]
+    os.environ["DOUBAO_CURRENT_VERSION"] = "0.4.0"
+    window.reload()
+    settle()
+    check("coming back to the window shows a newer release",
+          window.update_now.get_visible() and "0.6.0" in window.update_row.get_title(),
+          window.update_row.get_title())
+    os.environ["DOUBAO_CURRENT_VERSION"] = "0.6.0"
+    window.reload()
+    settle()
+    check("after updating, the window shows the new version", window.version_label.get_label() == "0.6.0",
+          window.version_label.get_label())
+    check("after updating, 发现新版本 goes away",
+          not window.update_now.get_visible() and window.update_row.get_title() == "检查更新",
+          window.update_row.get_title())
+    os.environ["DOUBAO_NO_UPDATE_CHECK"] = "1"
+    os.environ["DOUBAO_CURRENT_VERSION"] = "0.4.0"
+
     # 立即更新 opens a confirmation that works on libadwaita 1.1 (Ubuntu 22.04),
     # and its buttons do what they say.
     def buttons(widget):
@@ -165,6 +192,46 @@ def main():
     labels = [b.get_label() for b in buttons(dialog)]
     check("without a recorded checkout it only explains", labels == ["知道了"], str(labels))
     dialog.close()
+
+    # Voice keycaps record a key in place instead of opening Fcitx5's home page.
+    check("a lone right Alt is taken on release", module.key_name("Alt_R", released=True) == "Alt_R")
+    check("a modifier press alone keeps waiting", module.key_name("Control_R") is None)
+    check("a key with modifiers is named like Fcitx5", module.key_name("space", ["Control"]) == "Control+space")
+    check("a plain key is taken on press", module.key_name("F9") == "F9")
+    check("a modifier released after a combination is not taken twice",
+          module.key_name("ISO_Level3_Shift", released=True) is None)
+
+    class FakeFcitx(NoFcitx):
+        values = {module.VINPUT_URI: {"TriggerMode": "Both", "TriggerKey": {"0": "Alt_R", "1": "F9"},
+                                      "CommandKeys": {"0": "Control_R"}, "MenuKey": {"0": "Shift_R"}}}
+
+        def get(self, uri):
+            import copy
+            return copy.deepcopy(self.values.get(uri))
+
+        def set(self, uri, values):
+            self.values[uri] = values
+
+    window.fcitx = FakeFcitx()
+    window.reload()
+    check("the keycap shows the current key", window.trigger_caps[0].get_label() == "右 Alt",
+          window.trigger_caps[0].get_label())
+    recorder = window.change_voice_key("TriggerKey", "语音输入快捷键")
+    pump()
+    check("clicking a keycap opens the key recorder", recorder.get_visible())
+    recorder.finish("Control_R")
+    pump()
+    keys = FakeFcitx.values[module.VINPUT_URI]["TriggerKey"]
+    check("the recorded key is saved to vinput", keys.get("0") == "Control_R", str(keys))
+    check("other keys in the list are kept", keys.get("1") == "F9", str(keys))
+    check("the mode keycaps show the new key", all(c.get_label() == "右 Ctrl" for c in window.trigger_caps))
+    check("the key list shows the new key and the kept one", window.trigger_keys.get_label() == "右 Ctrl、F9",
+          window.trigger_keys.get_label())
+    recorder = window.change_voice_key("MenuKey", "命令面板快捷键")
+    pump()
+    recorder.close()
+    pump()
+    check("closing the recorder changes nothing", FakeFcitx.values[module.VINPUT_URI]["MenuKey"] == {"0": "Shift_R"})
     window.destroy()
     GLib.MainContext.default().iteration(False)
 

@@ -447,6 +447,73 @@ def ask(window, heading, body, responses, on_response, extra=None):
     return dialog
 
 
+MODIFIER_PREFIXES = ("Alt", "Control", "Shift", "Super", "Meta", "ISO")
+
+
+def key_name(name, mods=(), released=False):
+    """The Fcitx5 name of a key event, or None to keep waiting.
+
+    vinput's default keys are lone modifiers such as Alt_R, so a modifier is
+    taken when it is released on its own; any other key is taken on press,
+    with the modifiers held, as in "Control+space"."""
+    is_modifier = name.split("_")[0] in MODIFIER_PREFIXES
+    if released:
+        return name if is_modifier and not name.startswith("ISO") else None
+    if is_modifier or not name:
+        return None
+    return "+".join([*mods, name])
+
+
+def record_key(window, title, on_key):
+    """Wait for one key and hand its Fcitx5 name to on_key; Esc cancels.
+
+    The window has no text field, so the keys reach it directly instead of
+    going through the input method."""
+    dialog = Adw.Window(transient_for=window, modal=True, resizable=False, default_width=360)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    for side in ("top", "bottom", "start", "end"):
+        getattr(box, f"set_margin_{side}")(24)
+    box.append(Gtk.Label(label=title, css_classes=["title-2"]))
+    box.append(Gtk.Label(label="请按下新的快捷键，按 Esc 取消", css_classes=["dim-label"]))
+    cancel = Gtk.Button(label="取消", margin_top=12)
+    cancel.connect("clicked", lambda *_: dialog.close())
+    box.append(cancel)
+    dialog.set_content(box)
+
+    def pressed(_controller, keyval, _keycode, state):
+        name = Gdk.keyval_name(keyval) or ""
+        if name == "Escape":
+            dialog.close()
+            return True
+        mods = [label for mask, label in ((Gdk.ModifierType.CONTROL_MASK, "Control"),
+                                          (Gdk.ModifierType.ALT_MASK, "Alt"),
+                                          (Gdk.ModifierType.SHIFT_MASK, "Shift"),
+                                          (Gdk.ModifierType.SUPER_MASK, "Super")) if state & mask]
+        finish(key_name(name, mods))
+        return True
+
+    def released(_controller, keyval, _keycode, _state):
+        finish(key_name(Gdk.keyval_name(keyval) or "", released=True))
+        return True
+
+    done = []
+
+    def finish(name):
+        if name is None or done:
+            return
+        done.append(name)
+        dialog.close()
+        on_key(name)
+
+    keys = Gtk.EventControllerKey()
+    keys.connect("key-pressed", pressed)
+    keys.connect("key-released", released)
+    dialog.add_controller(keys)
+    dialog.finish = finish  # for tests
+    dialog.present()
+    return dialog
+
+
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="豆包输入法设置", default_width=920, default_height=720)
@@ -491,8 +558,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         # whenever the window comes back to the front.
         self.connect("notify::is-active", lambda *_: self.is_active() and self.reload())
         self.reload()
-        if os.environ.get("DOUBAO_NO_UPDATE_CHECK") != "1":
-            self.start_update_check()
 
     # Building blocks -----------------------------------------------------
 
@@ -697,7 +762,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.trigger_caps = []
         for title, subtitle in (("长按模式", "按住说话，松手结束"), ("免按模式", "按一次开始说话，再按一次结束")):
             row = Adw.ActionRow(title=title, subtitle=subtitle)
-            cap = self.keycap("未设置", lambda: self.open_fcitx(VINPUT_URI), "点击可更改快捷键")
+            cap = self.keycap("未设置", lambda: self.change_voice_key("TriggerKey", "语音输入快捷键"),
+                              "点击可更改快捷键")
             row.add_suffix(cap)
             self.voice_mode_group.add(row)
             self.trigger_caps.append(cap)
@@ -718,18 +784,28 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.organize_group = card
 
         self.voice_keys_group = Card()
-        for title, subtitle, attr in (("语音输入", "", "trigger_keys"), ("语音命令", "说出要求，修改选中的文字", "command_keys"),
-                                      ("命令面板", "切换场景、识别服务等", "menu_keys")):
+        for title, subtitle, attr, option in (
+                ("语音输入", "", "trigger_keys", "TriggerKey"),
+                ("语音命令", "说出要求，修改选中的文字", "command_keys", "CommandKeys"),
+                ("命令面板", "切换场景、识别服务等", "menu_keys", "MenuKey")):
             row = Adw.ActionRow(title=title, subtitle=subtitle)
-            label = Gtk.Label(css_classes=["dim-label"], ellipsize=3, max_width_chars=30)
-            row.add_suffix(label)
+            cap = self.keycap("未设置", lambda o=option, t=title: self.change_voice_key(o, f"{t}快捷键"),
+                              "点击可更改快捷键")
+            row.add_suffix(cap)
             self.voice_keys_group.add(row)
-            setattr(self, attr, label)
+            setattr(self, attr, cap)
+        self.button_row(self.voice_keys_group, "更多按键",
+                        "备用快捷键、翻页键等：在 Fcitx5 设置的“附加组件”里找到“语音输入”",
+                        "打开 Fcitx5 设置", lambda: self.open_fcitx(VINPUT_URI))
         page.add(self.voice_keys_group)
 
-        card = Card()
-        self.button_row(card, "更多语音设置", "识别服务、模型等，由 fcitx5-vinput 提供", "打开", self.open_vinput_gui)
-        page.add(card)
+        # The vinput window is not part of the voice build install.sh makes;
+        # show its row only where someone installed it.
+        if shutil.which("vinput-gui"):
+            card = Card()
+            self.button_row(card, "更多语音设置", "识别服务、模型等，由 fcitx5-vinput 提供", "打开",
+                            self.open_vinput_gui)
+            page.add(card)
         return page
 
     def set_scheme(self, kind):
@@ -750,6 +826,17 @@ class SettingsWindow(Adw.ApplicationWindow):
         if vinput("scene", "use", ORGANIZE_SCENE if on else RAW_SCENE) is None:
             self.toast("没有找到“豆包整理”场景" if on else "切换失败")
             self.reload()
+
+    def change_voice_key(self, option, title):
+        """Record a key for a vinput key list. The window sets the first key
+        and keeps any others, which only the Fcitx5 page can show."""
+        def save(name):
+            keys = dict((self.fcitx.get(VINPUT_URI) or {}).get(option) or {})
+            keys["0"] = name
+            self.save(VINPUT_URI, [option], keys)
+            self.reload()
+            self.toast(f"已改为 {keys_label({'0': name})}")
+        return record_key(self, title, save)
 
     def open_vinput_gui(self):
         try:
@@ -858,7 +945,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         card = Card("豆包输入法 Linux 版",
                     subtitle="非官方项目，与字节跳动无关。拼音由原厂 Windows 引擎在本机的离线沙箱中运行，"
                              "语音和豆包整理由 fcitx5-vinput 提供。")
-        self.value_row(card, "版本").set_label(installed_version() or "未知")
+        self.version_label = self.value_row(card, "版本")
         self.update_row = Adw.ActionRow(title="检查更新", subtitle=self.UPDATE_HINT)
         self.update_notes = Gtk.Button(label="更新说明", valign=Gtk.Align.CENTER, visible=False)
         self.update_notes.connect("clicked", lambda *_: Gtk.show_uri(self, self.release["url"], Gdk.CURRENT_TIME))
@@ -897,12 +984,17 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.update_notes.set_visible(release is not None)
         self.update_now.set_visible(release is not None)
         self.stack.get_page(self.stack.get_child_by_name("about")).set_needs_attention(release is not None)
+        self.version_label.set_label(current or "未知")
         if release:
             self.update_row.set_title(f"发现新版本 {release['tag'].lstrip('v')}")
             self.update_row.set_subtitle(release_summary(release["notes"]) or f"当前版本 {current}")
-        elif manual:
+            return True
+        self.update_row.set_title("检查更新")
+        if manual:
             self.update_row.set_subtitle("已是最新版本" if ok else "暂时连不上 GitHub，请稍后再试")
             self.toast("已是最新版本" if ok else "暂时连不上 GitHub")
+        elif self.update_row.get_subtitle() not in ("已是最新版本", self.UPDATE_HINT):
+            self.update_row.set_subtitle(self.UPDATE_HINT)
         return True
 
     def confirm_upgrade(self):
@@ -929,6 +1021,13 @@ class SettingsWindow(Adw.ApplicationWindow):
     # Showing the current values ------------------------------------------
 
     def reload(self):
+        # An update run from 立即更新 replaces the package while the window
+        # stays open, so the version and the update row are read again too.
+        # Within a day this reuses GitHub's last answer and sends nothing.
+        if os.environ.get("DOUBAO_NO_UPDATE_CHECK") != "1":
+            self.start_update_check()
+        else:
+            self.version_label.set_label(installed_version() or "未知")
         self.loading = True
         try:
             self.load_doubao()
