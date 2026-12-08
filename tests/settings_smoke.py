@@ -36,6 +36,19 @@ def load_window_module():
     return module
 
 
+def find_button(widget, label):
+    from gi.repository import Gtk
+    if isinstance(widget, Gtk.Button) and widget.get_label() == label:
+        return widget
+    child = widget.get_first_child()
+    while child:
+        found = find_button(child, label)
+        if found:
+            return found
+        child = child.get_next_sibling()
+    return None
+
+
 def main():
     # Only the window needs the display; Fcitx5 runs without one, as in fcitx_smoke.py.
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -175,7 +188,14 @@ def run():
     with open(marker, "w") as f:
         f.write("added after the backup\n")
     time.sleep(1.1)  # backups are named by the second
-    window.restore(backups[-1])
+    # Go through the confirmation, as a user would; it must open on Ubuntu
+    # 22.04's libadwaita 1.1.
+    dialog = window.choose_restore()
+    pump(0.3)
+    check("从备份恢复 opens its confirmation", dialog is not None and dialog.get_visible())
+    restore_button = find_button(dialog, "恢复")
+    check("the confirmation has a 恢复 button", restore_button is not None)
+    restore_button.emit("clicked")
     start = time.monotonic()
     while os.path.exists(module.RESTORE) and time.monotonic() - start < 60:
         pump(0.5)

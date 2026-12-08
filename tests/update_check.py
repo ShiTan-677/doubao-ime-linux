@@ -32,6 +32,16 @@ def release(path, tag, body="修复了若干问题\n\n- 详细说明"):
     return "file://" + path
 
 
+def walk_labels(widget):
+    from gi.repository import Gtk
+    if isinstance(widget, Gtk.Label):
+        yield widget
+    child = widget.get_first_child()
+    while child:
+        yield from walk_labels(child)
+        child = child.get_next_sibling()
+
+
 def command(args, env):
     return subprocess.run(args, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
 
@@ -116,6 +126,45 @@ def main():
           and window.update_row.get_subtitle() == "已是最新版本")
     window.show_update("0.4.0", None, False, manual=True)
     check("a failed manual check says so", "GitHub" in window.update_row.get_subtitle())
+
+    # 立即更新 opens a confirmation that works on libadwaita 1.1 (Ubuntu 22.04),
+    # and its buttons do what they say.
+    def buttons(widget):
+        from gi.repository import Gtk
+        if isinstance(widget, Gtk.Button):
+            yield widget
+        child = widget.get_first_child()
+        while child:
+            yield from buttons(child)
+            child = child.get_next_sibling()
+
+    def pump():
+        for _ in range(20):
+            GLib.MainContext.default().iteration(False)
+
+    window.show_update("0.4.0", found, True)
+    started = []
+    window.run_upgrade = lambda source: started.append(source)
+    dialog = window.confirm_upgrade()
+    pump()
+    labels = [b.get_label() for b in buttons(dialog)]
+    check("立即更新 opens a confirmation", dialog is not None and dialog.get_visible(), str(labels))
+    check("the confirmation names the download and the restart",
+          "450 MB" in "".join(l.get_label() for l in walk_labels(dialog)) if dialog else False)
+    next(b for b in buttons(dialog) if b.get_label() == "取消").emit("clicked")
+    pump()
+    check("取消 closes it without updating", not dialog.get_visible() and not started)
+    dialog = window.confirm_upgrade()
+    pump()
+    next(b for b in buttons(dialog) if b.get_label() == "在终端中更新").emit("clicked")
+    pump()
+    check("在终端中更新 starts the update from the checkout", started == [checkout], str(started))
+    os.remove(os.path.join(module.CONFIG, "engine.env"))
+    dialog = window.confirm_upgrade()
+    pump()
+    labels = [b.get_label() for b in buttons(dialog)]
+    check("without a recorded checkout it only explains", labels == ["知道了"], str(labels))
+    dialog.close()
     window.destroy()
     GLib.MainContext.default().iteration(False)
 

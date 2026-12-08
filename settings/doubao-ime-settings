@@ -406,6 +406,47 @@ def sheet(window, title, content):
     return dialog
 
 
+def ask(window, heading, body, responses, on_response, extra=None):
+    """A small confirmation window: heading, text, an optional widget, buttons.
+
+    Built from Adw.Window because Adw.MessageDialog needs libadwaita 1.2 and
+    Ubuntu 22.04 ships 1.1. responses is a list of (id, label, css class or
+    None); the last one is the default. Closing the window answers "cancel".
+    """
+    dialog = Adw.Window(transient_for=window, modal=True, resizable=False, default_width=420)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    for side in ("top", "bottom", "start", "end"):
+        getattr(box, f"set_margin_{side}")(24)
+    box.append(Gtk.Label(label=heading, wrap=True, css_classes=["title-2"]))
+    box.append(Gtk.Label(label=body, wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER))
+    if extra is not None:
+        box.append(extra)
+    buttons = Gtk.Box(spacing=12, homogeneous=True, margin_top=12)
+    answered = []
+
+    def answer(response):
+        if answered:
+            return
+        answered.append(response)
+        dialog.close()
+        on_response(response)
+
+    for response, label, css in responses:
+        button = Gtk.Button(label=label, hexpand=True, css_classes=[css] if css else [])
+        button.connect("clicked", lambda _b, r=response: answer(r))
+        buttons.append(button)
+    box.append(buttons)
+    dialog.set_content(box)
+    dialog.set_default_widget(button)
+    dialog.connect("close-request", lambda *_: answer("cancel") or False)
+    keys = Gtk.ShortcutController()
+    keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("Escape"),
+                                       Gtk.CallbackAction.new(lambda *_: dialog.close() or True)))
+    dialog.add_controller(keys)
+    dialog.present()
+    return dialog
+
+
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="豆包输入法设置", default_width=920, default_height=720)
@@ -791,15 +832,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         if not backups:
             self.toast("还没有备份")
             return
-        dialog = Adw.MessageDialog(transient_for=self, heading="从备份恢复词库",
-                                   body="这份备份之后学到的词会被替换。当前词库会先自动备份，然后引擎重启。")
         choice = Gtk.DropDown(model=Gtk.StringList.new(backups))
-        dialog.set_extra_child(choice)
-        dialog.add_response("cancel", "取消")
-        dialog.add_response("restore", "恢复")
-        dialog.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", lambda d, r: r == "restore" and self.restore(backups[choice.get_selected()]))
-        dialog.present()
+        return ask(self, "从备份恢复词库", "这份备份之后学到的词会被替换。当前词库会先自动备份，然后引擎重启。",
+                   [("cancel", "取消", None), ("restore", "恢复", "destructive-action")],
+                   lambda r: r == "restore" and self.restore(backups[choice.get_selected()]), extra=choice)
 
     def restore(self, name):
         # The engine owns its files while it runs, so the engine host swaps
@@ -874,16 +910,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         body = ("更新会在终端里运行安装脚本：需要输入 sudo 密码，通常 5～10 分钟。"
                 "已下载的文件会复用；如果新版本换了原厂引擎，还要再下载约 450 MB。"
                 "完成后 Fcitx5 和豆包引擎会重启，正在输入的内容请先保存。")
+        heading = f"更新到 {self.release['tag'].lstrip('v')}"
         if source is None:
             body += "\n\n没找到当初安装用的仓库目录，请在仓库目录里运行：\ngit pull && ./install.sh"
-        dialog = Adw.MessageDialog(transient_for=self, heading=f"更新到 {self.release['tag'].lstrip('v')}",
-                                   body=body)
-        dialog.add_response("cancel", "取消")
-        if source:
-            dialog.add_response("run", "在终端中更新")
-            dialog.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
-            dialog.connect("response", lambda d, r: r == "run" and self.run_upgrade(source))
-        dialog.present()
+            return ask(self, heading, body, [("cancel", "知道了", None)], lambda r: None)
+        return ask(self, heading, body, [("cancel", "取消", None), ("run", "在终端中更新", "suggested-action")],
+                   lambda r: r == "run" and self.run_upgrade(source))
 
     def run_upgrade(self, source):
         script = (f"cd {shlex.quote(source)} && git pull --ff-only && ./install.sh; status=$?; echo; "
