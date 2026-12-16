@@ -86,10 +86,14 @@ for arg in "$@"; do
     esac
 done
 
+voice_installed() {
+    dpkg -s fcitx5-vinput >/dev/null 2>&1 || dpkg -s fcitx5-vinput-lite >/dev/null 2>&1
+}
+
 # Voice input is the reason most people want this IME, so it is installed unless
 # the user opts out; building it from source is slow but never fatal.
 if [ -z "$VOICE" ] && [ "$MODE" = install ]; then
-    if [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
+    if voice_installed || [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
         VOICE=1
     else
         answer=
@@ -170,37 +174,106 @@ check_system() {
     [ -f "$REPO/fcitx5/CMakeLists.txt" ] || die "run this script from a checkout of the repository"
 }
 
+missing_packages() {
+    local pkg status
+    for pkg in "${APT_PACKAGES[@]}"; do
+        status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)
+        [ "$status" = "install ok installed" ] || printf '%s\n' "$pkg"
+    done
+}
+
+wine_marker_sha256() {
+    printf '%s\n' "${WINE_DEBS[@]}" | sha256sum | cut -d' ' -f1
+}
+
+wine_ready() {
+    [ -x "$RUNTIME/wine/opt/wine-stable/bin/wine" ] &&
+        [ "$(cat "$RUNTIME/wine/.doubao-wine-packages" 2>/dev/null)" = "$(wine_marker_sha256)" ]
+}
+
+engine_files_sha256() {
+    (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+ENGINE_READY_CACHE=
+engine_ready() {
+    if [ -z "$ENGINE_READY_CACHE" ]; then
+        local engine=app/versions/$ENGINE_VERSION
+        if [ -d "$RUNTIME/payload/$engine" ] &&
+            [ "$(engine_files_sha256 "$RUNTIME/payload/$engine")" = "$ENGINE_FILES_SHA256" ]; then
+            ENGINE_READY_CACHE=1
+        else
+            ENGINE_READY_CACHE=0
+        fi
+    fi
+    [ "$ENGINE_READY_CACHE" = 1 ]
+}
+
 confirm() {
     [ "$ASSUME_YES" = 1 ] && return
-    local voice_note=""
-    [ "$VOICE" = 1 ] && voice_note="
-  - build and install 语音输入 (fcitx5-vinput-lite from upstream main, a few minutes)"
-    cat <<EOF
-This will:
-  - install build dependencies with apt (sudo): ${APT_PACKAGES[*]}
-  - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 450 MB),
-    verify them and unpack them into $RUNTIME
-  - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)$voice_note
-  - point a GNOME session at Fcitx5 (environment.d, ~/.profile, autostart; backups kept)
-  - write $CONFIG_DIR/engine.env
-EOF
+    local missing=() reused=()
+    mapfile -t missing < <(missing_packages)
+    echo "This will:"
+    if [ ${#missing[@]} -gt 0 ]; then
+        echo "  - install missing build dependencies with apt (sudo): ${missing[*]}"
+    else
+        reused+=("build dependencies")
+    fi
+    if ! wine_ready && ! engine_ready; then
+        echo "  - download Wine 11 (WineHQ) and the official Doubao IME $ENGINE_VERSION installer (about 450 MB),"
+        echo "    verify them and unpack them into $RUNTIME"
+    else
+        if ! wine_ready; then
+            echo "  - download and unpack Wine 11 (WineHQ) into $RUNTIME"
+        else
+            reused+=("Wine 11")
+        fi
+        if ! engine_ready; then
+            echo "  - download and unpack the official Doubao IME $ENGINE_VERSION installer into $RUNTIME"
+        else
+            reused+=("Doubao IME $ENGINE_VERSION")
+        fi
+    fi
+    if ! engine_ready && [ ! -x "$RUNTIME/bin/innoextract" ]; then
+        echo "  - build innoextract and fcitx5-doubao, and install the fcitx5-doubao package (sudo)"
+    else
+        echo "  - build and install the fcitx5-doubao package (sudo)"
+    fi
+    if [ "$VOICE" = 1 ]; then
+        if voice_installed; then
+            reused+=("语音输入")
+        else
+            echo "  - build and install 语音输入 (fcitx5-vinput-lite from upstream main, a few minutes)"
+        fi
+    fi
+    if [ ${#reused[@]} -gt 0 ]; then
+        local joined
+        joined=$(printf ', %s' "${reused[@]}"); joined=${joined#, }
+        echo "  - reuse already installed/verified: $joined"
+    fi
+    echo "  - ensure a GNOME session uses Fcitx5 (backups kept) and update $CONFIG_DIR/engine.env if needed"
     read -r -p "Continue? [Y/n] " answer
     [[ -z "$answer" || "$answer" =~ ^[Yy] ]] || exit 1
 }
 
 install_packages() {
+    local missing=()
+    mapfile -t missing < <(missing_packages)
+    if [ ${#missing[@]} -eq 0 ]; then
+        echo "already installed: build dependencies"
+        return 0
+    fi
     step "Installing build dependencies"
     sudo apt-get update -qq
-    sudo apt-get install -y --no-install-recommends "${APT_PACKAGES[@]}"
+    sudo apt-get install -y --no-install-recommends "${missing[@]}"
 }
 
 install_wine() {
     # The unpacked tree is ~400 MB and never changes for a pinned package set,
     # so a marker keeps a re-run (or a warm CI cache) from unpacking it again.
-    local want marker=$RUNTIME/wine/.doubao-wine-packages
-    want=$(printf '%s\n' "${WINE_DEBS[@]}" | sha256sum | cut -d' ' -f1)
-    if [ -x "$RUNTIME/wine/opt/wine-stable/bin/wine" ] &&
-        [ "$(cat "$marker" 2>/dev/null)" = "$want" ]; then
+    local want
+    want=$(wine_marker_sha256)
+    if wine_ready; then
         echo "already unpacked: Wine 11"
         return 0
     fi
@@ -224,7 +297,7 @@ install_wine() {
 }
 
 build_innoextract() {
-    if [ -x "$RUNTIME/bin/innoextract" ]; then
+    if engine_ready || [ -x "$RUNTIME/bin/innoextract" ]; then
         return
     fi
     step "Building innoextract 1.10-dev"
@@ -238,17 +311,12 @@ build_innoextract() {
     rm -rf "$RUNTIME/build"
 }
 
-engine_files_sha256() {
-    (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-}
-
 unpack_engine() {
     local engine=app/versions/$ENGINE_VERSION
     # A warm copy (from an earlier run or the CI cache) is used only when its
     # files still match the pinned checksum, so a stale tree cannot hide a
     # broken download.
-    if [ -d "$RUNTIME/payload/$engine" ] &&
-        [ "$(engine_files_sha256 "$RUNTIME/payload/$engine")" = "$ENGINE_FILES_SHA256" ]; then
+    if engine_ready; then
         echo "already unpacked: the engine files match the pinned checksum"
         return 0
     fi
@@ -288,7 +356,7 @@ build_plugin() {
 }
 
 install_voice() {
-    if dpkg -s fcitx5-vinput >/dev/null 2>&1 || dpkg -s fcitx5-vinput-lite >/dev/null 2>&1; then
+    if voice_installed; then
         echo "fcitx5-vinput is already installed; leaving it as it is."
         return 0
     fi
@@ -369,8 +437,8 @@ EOF
 # Older AppArmor (Ubuntu 22.04) neither restricts this nor parses the profile.
 allow_sandbox() {
     [ -f /etc/apparmor.d/abi/4.0 ] && command -v apparmor_parser >/dev/null || return 0
-    step "Allowing the engine sandbox under AppArmor"
-    sudo tee "$APPARMOR_PROFILE" >/dev/null <<'EOF'
+    local profile
+    profile=$(cat <<'EOF'
 # Written by doubao-ime-linux install.sh: lets the engine host create the user
 # namespaces its bubblewrap sandbox needs, and changes nothing else.
 abi <abi/4.0>,
@@ -382,17 +450,18 @@ profile fcitx5-doubao-engine-host /usr/libexec/fcitx5-doubao/doubao-engine-host 
   include if exists <local/fcitx5-doubao-engine-host>
 }
 EOF
+)
+    if [ -r "$APPARMOR_PROFILE" ] && [ "$(cat "$APPARMOR_PROFILE")" = "$profile" ]; then
+        return 0
+    fi
+    step "Allowing the engine sandbox under AppArmor"
+    printf '%s\n' "$profile" | sudo tee "$APPARMOR_PROFILE" >/dev/null
     sudo apparmor_parser -r "$APPARMOR_PROFILE"
 }
 
 write_config() {
-    step "Writing $CONFIG_DIR/engine.env"
-    mkdir -p "$CONFIG_DIR"
-    if [ -f "$CONFIG_DIR/engine.env" ]; then
-        cp "$CONFIG_DIR/engine.env" "$CONFIG_DIR/engine.env.bak"
-        echo "previous file saved as engine.env.bak"
-    fi
-    cat >"$CONFIG_DIR/engine.env" <<EOF
+    local content
+    content=$(cat <<EOF
 # Written by install.sh; read by /usr/libexec/fcitx5-doubao/doubao-engine-host.
 DOUBAO_WINE_TOOLS=$RUNTIME/wine
 DOUBAO_PAYLOAD=$RUNTIME/payload
@@ -400,6 +469,18 @@ DOUBAO_ENGINE_VERSION=$ENGINE_VERSION
 # The checkout this install came from; 豆包输入法设置 updates from here.
 DOUBAO_SOURCE=$(printf '%q' "$REPO")
 EOF
+)
+    if [ -f "$CONFIG_DIR/engine.env" ] && [ "$(cat "$CONFIG_DIR/engine.env")" = "$content" ]; then
+        echo "already up to date: $CONFIG_DIR/engine.env"
+        return 0
+    fi
+    step "Writing $CONFIG_DIR/engine.env"
+    mkdir -p "$CONFIG_DIR"
+    if [ -f "$CONFIG_DIR/engine.env" ]; then
+        cp "$CONFIG_DIR/engine.env" "$CONFIG_DIR/engine.env.bak"
+        echo "previous file saved as engine.env.bak"
+    fi
+    printf '%s\n' "$content" >"$CONFIG_DIR/engine.env"
 }
 
 activate() {
@@ -659,7 +740,7 @@ allow_sandbox
 write_config
 activate
 setup_desktop
-if [ "$VOICE_OK" = 1 ]; then
+if [ "$VOICE_OK" = 1 ] || voice_installed; then
     step "Done. 语音输入 is ready: right Alt starts and stops it, right Shift opens its menu. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run)."
 else
     step "Done. The engine starts in the background the first time 豆包拼音 is used (about 15 s on first run). 语音输入 was not installed; ./install.sh --with-voice adds it."
