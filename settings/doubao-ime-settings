@@ -1014,8 +1014,9 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def confirm_upgrade(self):
         source = install_source()
-        body = ("更新会在终端里运行安装脚本：需要输入 sudo 密码，通常 5～10 分钟。"
-                "已下载的文件会复用；如果新版本换了原厂引擎，还要再下载约 450 MB。"
+        body = ("更新会在终端里运行安装脚本（需要输入 sudo 密码）。"
+                "已下载的文件和依赖会复用，常规更新约半分钟；"
+                "只有新版本更换了原厂引擎时，才会重新下载约 450 MB。"
                 "完成后 Fcitx5 和豆包引擎会重启，正在输入的内容请先保存。")
         heading = f"更新到 {self.release['tag'].lstrip('v')}"
         if source is None:
@@ -1025,7 +1026,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                    lambda r: r == "run" and self.run_upgrade(source))
 
     def run_upgrade(self, source):
-        script = (f"cd {shlex.quote(source)} && git pull --ff-only && ./install.sh; status=$?; echo; "
+        script = (f"cd {shlex.quote(source)} && git pull --ff-only && ./install.sh --yes; status=$?; echo; "
                   "read -r -p '按回车键关闭这个窗口' _; exit $status")
         for name, flag in TERMINALS:
             if shutil.which(name):

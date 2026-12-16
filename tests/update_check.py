@@ -192,6 +192,16 @@ def main():
     next(b for b in buttons(dialog) if b.get_label() == "在终端中更新").emit("clicked")
     pump()
     check("在终端中更新 starts the update from the checkout", started == [checkout], str(started))
+    launched = []
+    real_popen, real_which = module.subprocess.Popen, module.shutil.which
+    try:
+        module.shutil.which = lambda name: f"/usr/bin/{name}" if name == "gnome-terminal" else None
+        module.subprocess.Popen = lambda args, **kw: launched.append(args)
+        module.SettingsWindow.run_upgrade(window, checkout)
+    finally:
+        module.subprocess.Popen, module.shutil.which = real_popen, real_which
+    check("run_upgrade skips duplicate install.sh prompts with --yes",
+          bool(launched) and "./install.sh --yes" in launched[0][-1], str(launched))
     os.remove(os.path.join(module.CONFIG, "engine.env"))
     dialog = window.confirm_upgrade()
     pump()
