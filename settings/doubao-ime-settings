@@ -183,6 +183,7 @@ CSS = b"""
 .app-title { font-weight: bold; }
 .page-title { font-size: 1.6em; font-weight: 800; }
 .card { background-color: @card_bg_color; border-radius: 14px; }
+list.card-list { background: transparent; }
 .card-title { font-weight: bold; }
 .card-subtitle { font-size: 0.9em; }
 .keycap { background-color: alpha(currentColor, 0.09); border-radius: 7px; padding: 2px 12px; }
@@ -318,6 +319,7 @@ class Card(Gtk.Box):
 
     def __init__(self, title=None, subtitle=None, header_end=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
+        self.set_overflow(Gtk.Overflow.HIDDEN)
         self.rows = []
         if title or subtitle:
             header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -340,12 +342,23 @@ class Card(Gtk.Box):
                 self.append(outer)
             else:
                 self.append(header)
+        # Adw.ActionRow is a Gtk.ListBoxRow; putting it directly in a Gtk.Box
+        # triggers gtk_list_box_row_grab_focus criticals when clicked.
+        self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["card-list"])
+        self.listbox.set_header_func(self._row_header)
+        self.append(self.listbox)
+
+    @staticmethod
+    def _row_header(row, before):
+        if before:
+            if row.get_header() is None:
+                row.set_header(Gtk.Separator(margin_start=18, margin_end=18))
+        elif row.get_header() is not None:
+            row.set_header(None)
 
     def add(self, row):
-        if self.rows:
-            self.append(Gtk.Separator(margin_start=18, margin_end=18))
         self.rows.append(row)
-        self.append(row)
+        self.listbox.append(row)
         return row
 
 

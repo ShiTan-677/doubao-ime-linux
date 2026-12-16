@@ -238,6 +238,28 @@ def main():
     recorder.close()
     pump()
     check("closing the recorder changes nothing", FakeFcitx.values[module.VINPUT_URI]["MenuKey"] == {"0": "Shift_R"})
+    # Every Adw.ActionRow in a Card must live inside a Gtk.ListBox so focusing
+    # it never logs gtk_list_box_row_grab_focus criticals.
+    from gi.repository import Gtk
+
+    def walk_rows(widget):
+        if isinstance(widget, Gtk.ListBoxRow):
+            yield widget
+        child = widget.get_first_child()
+        while child:
+            yield from walk_rows(child)
+            child = child.get_next_sibling()
+
+    rows = list(walk_rows(window))
+    check("all card rows sit inside a Gtk.ListBox",
+          bool(rows) and all(isinstance(r.get_parent(), Gtk.ListBox) for r in rows),
+          f"{len(rows)} rows")
+    window.stack.set_visible_child_name("about")
+    window.present()
+    pump()
+    window.update_row.grab_focus()
+    pump()
+
     window.destroy()
     GLib.MainContext.default().iteration(False)
 
