@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用交流与提问（Discussions）
+    url: https://github.com/ShiTan-677/doubao-ime-linux/discussions
+    about: 安装咨询、使用心得、配置讨论或不确定算不算 Bug 时，欢迎先来这里聊

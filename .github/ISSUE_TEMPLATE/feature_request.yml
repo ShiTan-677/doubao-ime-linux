@@ -1,0 +1,23 @@
+name: 功能建议 / 发行版适配
+description: 希望新增的功能、原厂设置项、其他发行版或 IBus 支持
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: 欢迎提出你最希望优先支持的功能或发行版！早期阶段我们会优先根据真实用户反馈排期。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你的使用场景或痛点
+      description: 你在什么系统 / 场景下遇到了不便？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的行为或建议方案
+      description: 你希望它怎么工作？如果有原版豆包输入法的对照行为也欢迎说明。
+    validations:
+      required: true

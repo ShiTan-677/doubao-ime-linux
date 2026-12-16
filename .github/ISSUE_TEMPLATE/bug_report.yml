@@ -1,0 +1,76 @@
+name: 问题反馈（Bug）
+description: 安装失败、无法打字、语音异常、设置窗口报错或崩溃等
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填写下面的环境信息，方便复现和定位。
+        请**不要**上传你的用户词库文件或包含隐私内容的打字记录。
+
+  - type: dropdown
+    id: distro
+    attributes:
+      label: 操作系统
+      options:
+        - Ubuntu 22.04
+        - Ubuntu 24.04
+        - 其他 Linux 发行版（请在下方补充）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: 桌面环境与会话类型
+      options:
+        - GNOME (Wayland)
+        - GNOME (X11)
+        - KDE Plasma (Wayland)
+        - KDE Plasma (X11)
+        - 其他（请在下方补充）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出问题的环节
+      options:
+        - 安装 / 更新（install.sh）
+        - 拼音打字 / 候选框 / 词库
+        - 语音输入 / AI 整理（fcitx5-vinput）
+        - 独立设置窗口（doubao-ime-settings）
+        - 桌面输入法切换 / 卸载还原
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 现象与复现步骤
+      description: 发生了什么？你期望发生什么？怎么操作能稳定复现？
+      placeholder: |
+        1. ...
+        2. ...
+        3. 实际表现：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: env_info
+    attributes:
+      label: 环境与版本信息
+      description: |
+        请在终端运行下面这条命令并把输出贴在下方：
+        `lsb_release -ds; echo "$XDG_CURRENT_DESKTOP ($XDG_SESSION_TYPE)"; dpkg-query -W fcitx5 fcitx5-doubao fcitx5-vinput fcitx5-vinput-lite 2>/dev/null`
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或报错输出（可选）
+      description: 如有终端报错、`~/.local/share/doubao-ime-linux/runtime/build/fcitx5-vinput.log` 末尾或 Fcitx5 日志，请贴在这里。
+      render: text
